@@ -218,7 +218,8 @@ pub(crate) fn graceful_poweroff_bsd(vm: &db::MachineRow) -> bool {
         "-c".to_string(),
         "sync; nohup shutdown -p now >/dev/null 2>&1 & sleep 1".to_string(),
     ];
-    let _ = agent::exec(port, &argv, &[], false);
+    // Bound the agent read when the guest is stuck before its agent starts.
+    let _ = agent::exec_quiet(port, &argv);
     for _ in 0..80 {
         if !db::pid_alive(pid) {
             return true;

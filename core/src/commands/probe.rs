@@ -17,7 +17,9 @@ pub(crate) fn probe() -> Result<()> {
     ctx.set_vm_config(1, 256)
         .context("setting a trivial VM config")?;
     info!("libkrun linked and a context was created + configured (dropped without booting)");
-    if std::env::var_os("BSDKRUN_PROBE_EXTERNAL_NET").is_some() {
+    if std::env::var_os("BSDKRUN_PROBE_ROOT_OVERLAY").is_some() {
+        println!("bsdkrun-root-overlay-v1");
+    } else if std::env::var_os("BSDKRUN_PROBE_EXTERNAL_NET").is_some() {
         println!("bsdkrun-external-net-v1");
     }
     Ok(())

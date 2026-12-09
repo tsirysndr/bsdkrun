@@ -565,6 +565,79 @@ fn generate_init(
     );
     s.push_str("is_mounted /sys || mount -t sysfs sysfs /sys\n");
     s.push_str("is_mounted /dev || mount -t devtmpfs dev /dev\n");
+    s.push_str(
+        r#"for argument in $(cat /proc/cmdline); do
+  case "$argument" in
+    bsdkrun.overlay_dev=/dev/vd?) overlay_dev=${argument#*=} ;;
+  esac
+done
+if [ -n "${overlay_dev:-}" ]; then
+  overlay_fail() { echo '[bsdkrun] could not activate the writable root overlay' >&2; exit 1; }
+  staging=/.bsdkrun-overlay
+  mkdir -p "$staging" && mount -t tmpfs tmpfs "$staging" || overlay_fail
+  mkdir "$staging/disk" "$staging/root" || overlay_fail
+  count=0
+  while [ ! -b "$overlay_dev" ] && [ "$count" -lt 50 ]; do
+    sleep 0.1
+    count=$((count + 1))
+  done
+  mount -t ext4 "$overlay_dev" "$staging/disk" || overlay_fail
+  mkdir -p "$staging/disk/upper" "$staging/disk/work" || overlay_fail
+  mount -t overlay overlay -o "lowerdir=/,upperdir=$staging/disk/upper,workdir=$staging/disk/work,index=off,redirect_dir=on" "$staging/root" || overlay_fail
+  pivot="$(_find pivot_root)"
+  unmount="$(_find umount)"
+  mkdir -p "$staging/root/.bsdkrun-lower" || overlay_fail
+  cd "$staging/root" && "$pivot" . .bsdkrun-lower || overlay_fail
+  cd / || overlay_fail
+  for directory in proc sys dev; do
+    mount -n --move "/.bsdkrun-lower/$directory" "/$directory" || overlay_fail
+  done
+  # Keep SQLite's database, WAL, and shared-memory files on ext4. Legacy
+  # databases copied up from virtio-fs can have stale overlay origin handles.
+  mount_atuin_data() (
+    umask 077
+    data=/root/.atuin/data
+    disk=/.bsdkrun-lower$staging/disk
+    store=$disk/atuin-root
+    [ ! -L /root ] && [ ! -L /root/.atuin ] && [ ! -L "$data" ] || exit 0
+    mkdir -p "$data" || exit 1
+    if [ ! -d "$store" ]; then
+      migration=$(mktemp -d "$disk/.atuin-migrate.XXXXXX") || exit 1
+      trap 'rm -rf -- "$migration"' EXIT
+      for item in "$data"/* "$data"/.[!.]* "$data"/..?*; do
+        # Ignore unmatched globs, but include pathnames whose lookup is stale.
+        case "${item##*/}" in
+          '*'|'.[!.]*'|'..?*') [ -e "$item" ] || [ -L "$item" ] || continue ;;
+        esac
+        if ! cp -RPp -- "$item" "$migration/"; then
+          # Recover the actual upper-layer SQLite file if a merged lookup
+          # fails. A normal copy strips OverlayFS's private origin metadata.
+          case "${item##*/}" in
+            *.db|*.db-wal|*.db-shm)
+              upper=$disk/upper$item
+              [ -f "$upper" ] && [ ! -L "$upper" ] &&
+                cp -p -- "$upper" "$migration/${item##*/}" || exit 1 ;;
+            *) exit 1 ;;
+          esac
+        fi
+      done
+      sync || exit 1
+      mv -- "$migration" "$store" || exit 1
+      sync || exit 1
+      trap - EXIT
+    fi
+    mount -n --bind "$store" "$data"
+  )
+  if [ -x /usr/local/bin/atuin ]; then
+    mount_atuin_data || echo '[bsdkrun] could not migrate Atuin data to ext4; existing files retained' >&2
+  fi
+  "$unmount" -n -l /.bsdkrun-lower || overlay_fail
+  if [ ! -L /tmp ]; then
+    mkdir -p /tmp && chown 0:0 /tmp && chmod 1777 /tmp || overlay_fail
+  fi
+fi
+"#,
+    );
     // cgroup2 (unified hierarchy). On a real host this arrives for free —
     // systemd mounts it, or a container inherits it bind-mounted in from the
     // host. Here the guest kernel IS the whole machine, so nothing mounts it

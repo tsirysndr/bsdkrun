@@ -189,7 +189,9 @@ pub(crate) fn is_bsd_machine(vm: &db::MachineRow) -> bool {
 /// consistent state even though the guest itself dies on SIGTERM.
 pub(crate) fn sync_attached_disks(vm: &db::MachineRow) {
     let vdir = std::path::PathBuf::from(&vm.state_dir);
-    if super::load_attached_disks(&vdir).is_empty() {
+    if std::env::var_os("BSDKRUN_EXTERNAL_ROOT_OVERLAY").is_none()
+        && super::load_attached_disks(&vdir).is_empty()
+    {
         return;
     }
     let Some(port) = agent::read_port(&vdir) else {

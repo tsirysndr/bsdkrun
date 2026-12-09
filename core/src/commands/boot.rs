@@ -1815,13 +1815,32 @@ pub(crate) fn configure_linux_ctx(
     // Raw disks (`--attach-disk`) as virtio-blk. With a virtio-fs root there is
     // no root block device, so the first one is the guest's /dev/vda.
     attach_extra_disks(ctx, &args.attach_disk)?;
+    let overlay = std::env::var_os("BSDKRUN_EXTERNAL_ROOT_OVERLAY").map(PathBuf::from);
+    if let Some(disk) = &overlay {
+        anyhow::ensure!(
+            std::env::var_os("BSDKRUN_EXTERNAL_NET").is_some()
+                && matches!(root, LinuxRoot::Virtiofs(_))
+                && disk.is_absolute()
+                && disk.is_file(),
+            "external root overlay requires a virtio-fs root, external networking, and an absolute disk file"
+        );
+        anyhow::ensure!(
+            args.attach_disk.len() < 26,
+            "too many Linux disks for root overlay"
+        );
+        ctx.add_disk("root-overlay", disk, false)?;
+    }
     // We boot our own init in every virtio-fs mode (not libkrun's init.krun,
     // which is for the bundled libkrunfw kernel).
     match root {
         LinuxRoot::Virtiofs(dir) => {
             ctx.set_root(dir)
                 .context("configuring virtio-fs root (needs a CONFIG_VIRTIO_FS=y kernel)")?;
-            let cmdline = linux::virtiofs_cmdline(&args.console, net_up);
+            let mut cmdline = linux::virtiofs_cmdline(&args.console, net_up);
+            if overlay.is_some() {
+                let letter = char::from(b'a' + args.attach_disk.len() as u8);
+                cmdline.push_str(&format!(" bsdkrun.overlay_dev=/dev/vd{letter}"));
+            }
             ctx.set_kernel(kernel, linux::kernel_format(), None, &cmdline)
                 .context("configuring kernel")?;
         }

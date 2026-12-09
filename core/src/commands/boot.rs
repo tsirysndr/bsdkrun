@@ -67,6 +67,28 @@ pub(crate) fn setup_networking_with_agent(
         return Ok(None);
     }
 
+    // An external stack owns the virtual wire and the agent forward.
+    if let Some(path) = std::env::var_os("BSDKRUN_EXTERNAL_NET") {
+        use std::os::unix::fs::FileTypeExt;
+        let path = std::path::Path::new(&path);
+        anyhow::ensure!(
+            path.metadata()?.file_type().is_socket(),
+            "external network requires a Unix socket"
+        );
+        anyhow::ensure!(
+            cfg.ports.is_empty() && cfg.network.is_none(),
+            "external network owns port forwarding"
+        );
+        if let Some(dir) = agent_dir {
+            let port: u16 = std::env::var("BSDKRUN_EXTERNAL_AGENT_PORT")?.parse()?;
+            anyhow::ensure!(port != 0, "external agent port must be nonzero");
+            std::fs::write(agent::port_file(dir), port.to_string())?;
+        }
+        ctx.add_net_external(path, net::DEFAULT_MAC)
+            .context("attach externally managed virtio network")?;
+        return Ok(None);
+    }
+
     // Probe for gvproxy up front so a missing dependency degrades cleanly.
     if let Err(e) = net::locate() {
         if !cfg.ports.is_empty() {
@@ -991,7 +1013,7 @@ pub(crate) fn boot_freebsd_pvh(args: BsdArgs, disk_override: Option<PathBuf>) ->
     std::env::set_var("KRUN_PVH", "1");
     std::env::set_var("KRUN_VIRTIO_MMIO_HINTS", "freebsd");
 
-    let disk = match disk_override {
+    let disk = match disk_override.or(external_bsd_disk()?) {
         Some(d) => d,
         None => fetch::fetch_freebsd_amd64_image(args.force)?,
     };
@@ -1108,7 +1130,7 @@ pub(crate) fn boot_netbsd_disk(mut args: BsdArgs, disk_override: Option<PathBuf>
         host::Arch::X86_64 => fetch::fetch_netbsd_amd64_kernel(args.force)?,
         host::Arch::Aarch64 => fetch::fetch_netbsd_kernel(args.version.clone(), args.force)?,
     };
-    let disk = match disk_override {
+    let disk = match disk_override.or(external_bsd_disk()?) {
         Some(d) => d,
         None => match arch {
             host::Arch::X86_64 => fetch::fetch_netbsd_amd64_image(args.force)?,
@@ -1166,6 +1188,21 @@ pub(crate) fn boot_netbsd_disk(mut args: BsdArgs, disk_override: Option<PathBuf>
     );
     finalize_network(&machine_id, Some(&vdir), &args.net.ports, &joined);
     result
+}
+
+fn external_bsd_disk() -> Result<Option<PathBuf>> {
+    let path = std::env::var_os("BSDKRUN_EXTERNAL_BSD_DISK").map(PathBuf::from);
+    if let Some(path) = &path {
+        anyhow::ensure!(
+            path.is_absolute() && path.is_file(),
+            "external BSD disk must be an absolute file"
+        );
+        anyhow::ensure!(
+            std::env::var_os("BSDKRUN_EXTERNAL_NET").is_some(),
+            "external BSD disk requires external networking"
+        );
+    }
+    Ok(path)
 }
 
 /// Locate libkrun's EDK2 firmware (`KRUN_EFI`), keeping a copy in bsdkrun's own
@@ -1564,9 +1601,27 @@ pub(crate) fn boot_linux_from(
 
     // Prepare everything that can fail before we fork / touch the hypervisor.
     let kernel = linux::ensure_kernel(args.kernel.clone(), &args.kernel_version)?;
-    let image = oci::pull(&args.image)?;
-    let mut ep =
-        linux::resolve_entrypoint(&image.config, args.entrypoint.as_deref(), &args.command);
+    let external_root = std::env::var_os("BSDKRUN_EXTERNAL_ROOTFS").map(PathBuf::from);
+    if let Some(root) = &external_root {
+        anyhow::ensure!(
+            root.is_absolute() && root.is_dir(),
+            "external rootfs must be an absolute directory"
+        );
+        anyhow::ensure!(
+            std::env::var_os("BSDKRUN_EXTERNAL_NET").is_some(),
+            "external rootfs requires external networking"
+        );
+    }
+    let image = if external_root.is_none() {
+        Some(oci::pull(&args.image)?)
+    } else {
+        None
+    };
+    let default_config = oci::ImageConfig::default();
+    let config = image
+        .as_ref()
+        .map_or(&default_config, |image| &image.config);
+    let mut ep = linux::resolve_entrypoint(config, args.entrypoint.as_deref(), &args.command);
     // `-e K=V` (and flavor defaults) override the image's env in the guest.
     for kv in &args.env {
         let key = kv.split('=').next().unwrap_or("");
@@ -1575,15 +1630,21 @@ pub(crate) fn boot_linux_from(
     }
     info!(argv = ?ep.argv, "resolved entrypoint");
     // Clone source: a snapshot's saved rootfs, else the pulled image's rootfs.
-    let rootfs_src = rootfs_override.as_deref().unwrap_or(&image.rootfs);
+    let rootfs_src = external_root
+        .as_deref()
+        .or(rootfs_override.as_deref())
+        .or_else(|| image.as_ref().map(|image| image.rootfs.as_path()))
+        .context("missing Linux rootfs")?;
 
     // Persist the image (best-effort; DB problems never block booting).
-    db::record_image(
-        &args.image,
-        &image.digest,
-        image.size,
-        &image.rootfs.to_string_lossy(),
-    );
+    if let Some(image) = &image {
+        db::record_image(
+            &args.image,
+            &image.digest,
+            image.size,
+            &image.rootfs.to_string_lossy(),
+        );
+    }
 
     // Join a global network (allocate IP + register DNS + set BSDKRUN_NET_*)
     // before we build the ctx, so `setup_networking_with_agent` bridges in.
@@ -1610,7 +1671,8 @@ pub(crate) fn boot_linux_from(
 
     // Decide up front whether networking will come up, so the baked-in initramfs
     // `/init` + kernel `ip=` match what `setup_networking` will actually do.
-    let net_up = !args.net.no_net && net::locate().is_ok();
+    let net_up = !args.net.no_net
+        && (std::env::var_os("BSDKRUN_EXTERNAL_NET").is_some() || net::locate().is_ok());
 
     // A detached machine with no explicit command keeps a console shell alive
     // across exits (so `shell` behaves like a persistent VM you attach to);
@@ -2392,7 +2454,11 @@ pub(crate) fn cmd_start(id: &str) -> Result<()> {
             net,
             vm: vmcfg,
             repo: None,
-            command: vec![], // persistent restart — keep a console shell alive
+            command: if std::env::var_os("BSDKRUN_EXTERNAL_ROOTFS").is_some() {
+                vec!["/usr/local/libexec/unkernel-vm-init".into()]
+            } else {
+                vec![]
+            },
         };
         // Resume the machine's OWN rootfs (which holds its snapshot + runtime
         // changes) by passing it as the boot source, so restart never re-clones

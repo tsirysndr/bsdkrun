@@ -865,41 +865,72 @@ fn remove_any(p: &Path) {
 /// Write a file into the rootfs, creating parent dirs. Used by the caller to
 /// drop in the generated init.
 pub fn write_rootfs_file(rootfs: &Path, rel: &str, contents: &[u8], mode: u32) -> Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::fs::PermissionsExt;
-    let path = rootfs.join(rel);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("creating {}", parent.display()))?;
-        // Nix-built images (nixery.dev among them) ship directories mode
-        // 0555 — including `/` itself — so creating a file in the cloned
-        // rootfs fails with EACCES. The clone is this machine's private
-        // copy; making its directories writable changes nothing the guest
-        // can observe that matters, and the alternative is a boot that
-        // dies on `.bsdkrun-init` with a bare "Permission denied".
-        if let Ok(meta) = std::fs::metadata(parent) {
-            let mode = meta.permissions().mode();
-            if mode & 0o200 == 0 {
-                let _ =
-                    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(mode | 0o700));
-            }
+    use std::path::Component;
+    let root = rootfs.canonicalize()?;
+    let rel = Path::new(rel);
+    let mut parent = root.clone();
+    let mut parts = rel.components().peekable();
+    let writable = |dir: &Path| -> Result<()> {
+        let mut perms = std::fs::metadata(dir)?.permissions();
+        if perms.mode() & 0o200 == 0 {
+            perms.set_mode(perms.mode() | 0o700);
+            std::fs::set_permissions(dir, perms)?;
         }
+        Ok(())
+    };
+    while let Some(part) = parts.next() {
+        let Component::Normal(name) = part else {
+            bail!("invalid rootfs path: {}", rel.display());
+        };
+        let path = parent.join(name);
+        if parts.peek().is_none() {
+            writable(&parent)?;
+            let mut file = tempfile::NamedTempFile::new_in(&parent)?;
+            file.write_all(contents)?;
+            file.as_file()
+                .set_permissions(std::fs::Permissions::from_mode(mode))?;
+            file.persist(&path)
+                .with_context(|| format!("writing {}", path.display()))?;
+            return Ok(());
+        }
+        if matches!(path.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+            writable(&parent)?;
+            std::fs::create_dir(&path)?;
+        }
+        parent = path.canonicalize()?;
+        anyhow::ensure!(
+            parent.starts_with(&root),
+            "rootfs path escapes image: {}",
+            rel.display()
+        );
     }
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .mode(mode)
-        .open(&path)
-        .with_context(|| format!("writing {}", path.display()))?;
-    f.write_all(contents)
-        .with_context(|| format!("writing {}", path.display()))?;
-    Ok(())
+    bail!("empty rootfs path")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rootfs_write_stays_inside_image() -> Result<()> {
+        let sandbox = tempfile::tempdir()?;
+        let root = sandbox.path().join("root");
+        std::fs::create_dir_all(root.join("usr/bin"))?;
+        std::os::unix::fs::symlink("usr/bin", root.join("sbin"))?;
+        write_rootfs_file(&root, "sbin/agent", b"new agent", 0o755)?;
+        assert_eq!(std::fs::read(root.join("usr/bin/agent"))?, b"new agent");
+
+        let outside = sandbox.path().join("outside");
+        std::fs::write(&outside, b"unchanged")?;
+        std::os::unix::fs::symlink(sandbox.path(), root.join("outside-dir"))?;
+        assert!(write_rootfs_file(&root, "outside-dir/outside", b"new", 0o755).is_err());
+        std::os::unix::fs::symlink(&outside, root.join("next-agent"))?;
+        write_rootfs_file(&root, "next-agent", b"new agent", 0o755)?;
+        assert_eq!(std::fs::read(&outside)?, b"unchanged");
+        assert!(!root.join("next-agent").is_symlink());
+        Ok(())
+    }
 
     /// tar exits 1 for both "couldn't chown" and "the disk filled up", so the
     /// message is the only thing separating a cacheable rootfs from a ruined one.

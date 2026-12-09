@@ -223,17 +223,23 @@ pub fn virtiofs_cmdline(console: &str, net: bool) -> String {
 /// Append kernel-level IP autoconfig (so the image needs no `ip`/`ifconfig`).
 fn add_ip(cmdline: &mut String, net: bool) {
     if net {
-        // A shared-network member boots with an assigned static IP (`BSDKRUN_NET_IP`);
-        // a solo machine keeps the default .2.
-        let guest = std::env::var("BSDKRUN_NET_IP")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| GUEST_IP.to_string());
+        let (guest, gateway, dns) = network_addresses();
         // ip=client::gw:netmask:hostname:device:autoconf:dns
         cmdline.push_str(&format!(
-            " ip={guest}::{GATEWAY_IP}:{NETMASK}:bsdkrun:eth0:off:{GATEWAY_IP}"
+            " ip={guest}::{gateway}:{NETMASK}:bsdkrun:eth0:off:{dns}"
         ));
     }
+}
+
+fn network_addresses() -> (String, &'static str, &'static str) {
+    if std::env::var_os("BSDKRUN_EXTERNAL_NET").is_some() {
+        return ("10.0.2.15".into(), "10.0.2.2", "10.0.2.3");
+    }
+    let guest = std::env::var("BSDKRUN_NET_IP")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| GUEST_IP.into());
+    (guest, GATEWAY_IP, GATEWAY_IP)
 }
 
 // --- persistent volumes (writable virtio-fs root) ---------------------------
@@ -635,8 +641,9 @@ fn generate_init(
             .filter(|n| !n.is_empty())
             .map(|n| format!("search {n}\\n"))
             .unwrap_or_default();
+        let (guest, _, dns) = network_addresses();
         s.push_str(&format!(
-            "printf '{search}nameserver {GATEWAY_IP}\\n' > /etc/resolv.conf 2>/dev/null\n"
+            "printf '{search}nameserver {dns}\\n' > /etc/resolv.conf 2>/dev/null\n"
         ));
         // The kernel's `ip=` autoconfig (see add_ip) hardcodes the guest's own
         // hostname to "bsdkrun", but gvproxy's DNS has no record for it (that
@@ -644,10 +651,6 @@ fn generate_init(
         // its own hostname — e.g. dind's entrypoint doing `hostname`/`getent
         // hosts $(hostname)` for its TLS cert CN — fails with "Host not
         // found" without a local /etc/hosts entry.
-        let guest = std::env::var("BSDKRUN_NET_IP")
-            .ok()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| GUEST_IP.to_string());
         s.push_str(&format!(
             "printf '127.0.0.1 localhost\\n{guest} bsdkrun\\n' >> /etc/hosts 2>/dev/null\n"
         ));

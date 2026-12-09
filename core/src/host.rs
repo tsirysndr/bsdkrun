@@ -284,8 +284,11 @@ pub fn unlock_rootfs_top(root: &Path) {
     // `nix profile add` (CI custom dependencies) writes new store paths, so
     // the store *directory* needs the write bit even though its entries keep
     // theirs off.
-    add_uw(&root.join("nix/store"));
-    add_uw(&root.join("nix/var"));
+    let nix = root.join("nix");
+    if std::fs::symlink_metadata(&nix).is_ok_and(|meta| meta.is_dir()) {
+        add_uw(&nix.join("store"));
+        add_uw(&nix.join("var"));
+    }
 }
 
 /// Copy without attempting a CoW clone first. Use when the copy is *known* to

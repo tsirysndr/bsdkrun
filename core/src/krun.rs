@@ -339,6 +339,20 @@ impl Ctx {
     /// Must be called before `start_enter`. `mac` is the six-byte hardware
     /// address advertised to the guest.
     pub fn add_net_gvproxy(&self, vfkit_socket: &Path, mac: [u8; 6]) -> anyhow::Result<()> {
+        self.add_net_vfkit(vfkit_socket, mac, COMPAT_NET_FEATURES)
+    }
+
+    /// Attach a userspace peer that expects complete frames and checksums.
+    pub fn add_net_external(&self, socket: &Path, mac: [u8; 6]) -> anyhow::Result<()> {
+        self.add_net_vfkit(socket, mac, 0)
+    }
+
+    fn add_net_vfkit(
+        &self,
+        vfkit_socket: &Path,
+        mac: [u8; 6],
+        features: u32,
+    ) -> anyhow::Result<()> {
         // Added in the same libkrun era as the explicit-console API; guard so a
         // stale DYLD-loaded libkrun fails loudly instead of jumping a NULL stub.
         require_symbol("krun_add_net_unixgram")?;
@@ -351,7 +365,7 @@ impl Ctx {
                     path.as_ptr(),
                     -1, // -1 => connect by path rather than a pre-opened fd
                     mac.as_ptr(),
-                    COMPAT_NET_FEATURES,
+                    features,
                     NET_FLAG_VFKIT,
                 )
             },

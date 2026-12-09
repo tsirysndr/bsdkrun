@@ -1,10 +1,10 @@
 //! `bsdkrun volume` — named volumes, listed and removed.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use std::path::PathBuf;
 
-use crate::{api, db, oci};
+use crate::{api, db, host, oci};
 
 use super::truncate;
 
@@ -94,7 +94,8 @@ pub fn remove_volume(name: &str, force: bool) -> Result<String> {
         anyhow::bail!("volume {name:?} is in use by a running machine (use --force)");
     }
     if dir.exists() {
-        std::fs::remove_dir_all(&dir).with_context(|| format!("removing {}", dir.display()))?;
+        host::force_remove_dir_all(&dir);
+        anyhow::ensure!(!dir.exists(), "could not remove {}", dir.display());
     }
     db.remove_volume(name).ok();
     Ok(name.to_string())

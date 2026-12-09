@@ -49,7 +49,10 @@ trap cleanup EXIT INT TERM
 
 fail() {
   echo "e2e: FAIL — $*" >&2
-  [ -n "$ID" ] && "$BIN" logs "$ID" 2>/dev/null | tail -20 >&2
+  if [ -n "$ID" ]; then
+    "$BIN" logs --boot "$ID" | tail -40 >&2
+    "$BIN" logs "$ID" | tail -40 >&2
+  fi
   exit 1
 }
 
@@ -70,7 +73,8 @@ python3 -c 'import sys; open(sys.argv[1], "wb").truncate(64 * 1024 * 1024)' "$DI
   || fail "could not create the disk image"
 
 echo "e2e: booting $IMAGE with --attach-disk $DISK"
-ID="$("$BIN" linux -d --name "$NAME" --attach-disk "$DISK" "$IMAGE" 2>/dev/null | tail -n 1)"
+ID="$("$BIN" linux -d --name "$NAME" --attach-disk "$DISK" "$IMAGE")" \
+  || fail "could not boot $IMAGE with a raw disk"
 [ -n "$ID" ] || fail "bsdkrun did not return a machine id"
 wait_for_agent
 
@@ -112,7 +116,8 @@ python3 -c 'import sys; open(sys.argv[1], "wb").truncate(int(sys.argv[2]))' "$DI
   || fail "could not create the blank filesystem image"
 VOLUME="$NAME-ext4"
 ID="$("$BIN" linux -d --name "$VOLUME" -v "$VOLUME" --entrypoint /bin/sh \
-  --attach-disk "$DISK:/data" "$FORMATTED_IMAGE" 2>/dev/null | tail -n 1)"
+  --attach-disk "$DISK:/data" "$FORMATTED_IMAGE")" \
+  || fail "could not boot $FORMATTED_IMAGE with a disk mounted at /data"
 [ -n "$ID" ] || fail "formatted-disk boot did not return an id"
 wait_for_agent
 

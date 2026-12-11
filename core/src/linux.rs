@@ -583,7 +583,9 @@ if [ -n "${overlay_dev:-}" ]; then
   done
   mount -t ext4 "$overlay_dev" "$staging/disk" || overlay_fail
   mkdir -p "$staging/disk/upper" "$staging/disk/work" || overlay_fail
-  mount -t overlay overlay -o "lowerdir=/,upperdir=$staging/disk/upper,workdir=$staging/disk/work,index=off,redirect_dir=on" "$staging/root" || overlay_fail
+  /sbin/bsdkrun-agent prepare-overlay "$staging/disk/upper" || overlay_fail
+  mount -n -o remount,ro / || overlay_fail
+  mount -t overlay overlay -o "lowerdir=/,upperdir=$staging/disk/upper,workdir=$staging/disk/work,index=off,xino=off,metacopy=off,nfs_export=off,redirect_dir=follow" "$staging/root" || overlay_fail
   pivot="$(_find pivot_root)"
   unmount="$(_find umount)"
   mkdir -p "$staging/root/.bsdkrun-lower" || overlay_fail
@@ -1154,6 +1156,16 @@ mod tests {
         assert!(s.contains("is_mounted /sys || mount -t sysfs sysfs /sys"));
         // The mountpoint check reads /proc/mounts in pure shell — no grep needed.
         assert!(s.contains("< /proc/mounts"));
+    }
+
+    #[test]
+    fn overlay_detaches_previous_origins_before_mount() {
+        let init = generate_init(&ep(), true, false, &[], &[]);
+        let prepare = init.find("bsdkrun-agent prepare-overlay").unwrap();
+        let readonly = init.find("mount -n -o remount,ro /").unwrap();
+        let mount = init.find("mount -t overlay").unwrap();
+        assert!(prepare < readonly && readonly < mount);
+        assert!(init.contains("index=off,xino=off,metacopy=off,nfs_export=off,redirect_dir=follow"));
     }
 
     #[test]

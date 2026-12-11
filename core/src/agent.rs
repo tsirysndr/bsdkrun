@@ -175,7 +175,9 @@ pub fn read_port(machine_dir: &Path) -> Option<u16> {
 /// this does a full protocol round-trip, so it only returns true once the guest
 /// agent is actually serving. Idempotent, so it's safe to poll in a boot loop.
 pub fn ping(host_port: u16) -> bool {
-    let Ok(stream) = TcpStream::connect(("127.0.0.1", host_port)) else {
+    let Ok(stream) =
+        TcpStream::connect_timeout(&([127, 0, 0, 1], host_port).into(), Duration::from_secs(1))
+    else {
         return false;
     };
     stream.set_nodelay(true).ok();
@@ -284,6 +286,7 @@ pub fn exec_quiet(host_port: u16, argv: &[String]) -> Result<i32> {
     let mut stream = connect(host_port)?;
     stream.set_nodelay(true).ok();
     stream.set_read_timeout(Some(Duration::from_secs(10))).ok();
+    stream.set_write_timeout(Some(Duration::from_secs(10))).ok();
     write_request(&stream, false, argv, &[]).context("sending exec request")?;
     // Signal stdin EOF so a command reading stdin doesn't hang.
     let _ = write_frame(&mut stream, CH_STDIN, &[]);
@@ -388,21 +391,21 @@ pub fn exec_stream(
 /// Connect to the forwarded agent port, retrying briefly: gvproxy holds the
 /// forward but the guest agent may still be starting right after boot.
 fn connect(host_port: u16) -> Result<TcpStream> {
-    let addr = ("127.0.0.1", host_port);
-    let mut last = None;
-    for _ in 0..40 {
-        match TcpStream::connect(addr) {
-            Ok(s) => return Ok(s),
-            Err(e) => {
-                last = Some(e);
-                thread::sleep(Duration::from_millis(100));
-            }
+    let addr = ([127, 0, 0, 1], host_port).into();
+    let interval = Duration::from_millis(100);
+    let deadline = std::time::Instant::now() + Duration::from_secs(4);
+    loop {
+        let error = match TcpStream::connect_timeout(&addr, interval) {
+            Ok(stream) => return Ok(stream),
+            Err(error) => error,
+        };
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(error)
+                .with_context(|| format!("could not reach the guest agent on {addr}"));
         }
+        thread::sleep(interval.min(remaining));
     }
-    Err(anyhow::anyhow!(
-        "could not reach the guest agent on 127.0.0.1:{host_port}: {}",
-        last.map(|e| e.to_string()).unwrap_or_default()
-    ))
 }
 
 fn write_request(mut stream: &TcpStream, tty: bool, argv: &[String], env: &[String]) -> Result<()> {

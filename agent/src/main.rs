@@ -19,6 +19,8 @@
 //!   `bsdkrun-agent ssh <setup|add-key|status>`              (key-based sshd)
 //!   `bsdkrun-agent systemd <setup|status|disable>`          (Linux: systemd as PID 1)
 
+#[cfg(target_os = "linux")]
+mod overlay;
 mod ssh;
 #[cfg(target_os = "linux")]
 mod systemd;
@@ -64,6 +66,18 @@ async fn main() {
     match args.first().map(String::as_str) {
         Some("tailscale") => std::process::exit(tailscale::run(&args[1..])),
         Some("ssh") => std::process::exit(ssh::run(&args[1..])),
+        #[cfg(target_os = "linux")]
+        Some("prepare-overlay") => {
+            let [_, root] = args.as_slice() else {
+                eprintln!("usage: bsdkrun-agent prepare-overlay UPPER_DIRECTORY");
+                std::process::exit(2);
+            };
+            if let Err(error) = overlay::prepare(std::path::Path::new(root)) {
+                eprintln!("bsdkrun-agent: preparing root overlay: {error}");
+                std::process::exit(1);
+            }
+            return;
+        }
         #[cfg(target_os = "linux")]
         Some("systemd") => std::process::exit(systemd::run(&args[1..])),
         #[cfg(not(target_os = "linux"))]

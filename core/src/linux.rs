@@ -27,6 +27,10 @@ pub const DEFAULT_KERNEL_VERSION: &str = "7.3.10";
 
 /// Asset filename for a given vmlinux-builder release + host arch.
 fn kernel_file(version: &str, arch: crate::host::Arch) -> String {
+    // The original 7.3.10 x86 image cannot enumerate libkrun's MP table.
+    if version == "7.3.10" && matches!(arch, crate::host::Arch::X86_64) {
+        return format!("vmlinux-{version}-smp.x86_64");
+    }
     format!("vmlinux-{version}.{}", arch.slug())
 }
 

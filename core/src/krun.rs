@@ -235,9 +235,13 @@ impl Ctx {
         use std::process::{Command, Stdio};
         let mut command = Command::new("unkernel-disk-mount");
         command.arg(uri);
-        command.env_remove("BSDKRUN_MANAGED_DISKS").env_remove("BSDKRUN_MANAGED_TOKEN");
+        command
+            .env_remove("BSDKRUN_MANAGED_DISKS")
+            .env_remove("BSDKRUN_MANAGED_TOKEN");
         if let Some(token) = token {
-            command.arg("--managed").env("UKDISK_ATTACHMENT_TOKEN", token);
+            command
+                .arg("--managed")
+                .env("UKDISK_ATTACHMENT_TOKEN", token);
         } else {
             command.env_remove("UKDISK_ATTACHMENT_TOKEN");
         }

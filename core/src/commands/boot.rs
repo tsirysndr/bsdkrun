@@ -47,14 +47,20 @@ pub(crate) fn attach_extra_disks(ctx: &Ctx, disks: &[DiskSpec]) -> Result<usize>
         );
     }
     if let Ok(value) = std::env::var("BSDKRUN_MANAGED_DISKS") {
-        let managed: Vec<(String, String)> = serde_json::from_str(&value).context("invalid managed disk list")?;
+        let managed: Vec<(String, String)> =
+            serde_json::from_str(&value).context("invalid managed disk list")?;
         for (index, (uri, token)) in managed.iter().enumerate() {
             ctx.add_remote_disk(&format!("workspace{index}"), uri, false, Some(token))?;
         }
         return Ok(disks.len() + managed.len());
     }
     if let Ok(uri) = std::env::var("BSDKRUN_MANAGED_DISK") {
-        ctx.add_remote_disk("workspace", &uri, false, Some(&std::env::var("BSDKRUN_MANAGED_TOKEN")?))?;
+        ctx.add_remote_disk(
+            "workspace",
+            &uri,
+            false,
+            Some(&std::env::var("BSDKRUN_MANAGED_TOKEN")?),
+        )?;
         return Ok(disks.len() + 1);
     }
     Ok(disks.len())
@@ -1839,10 +1845,7 @@ pub(crate) fn configure_linux_ctx(
                 && disk.is_file(),
             "external root overlay requires a virtio-fs root, external networking, and an absolute disk file"
         );
-        anyhow::ensure!(
-            extra_disks < 26,
-            "too many Linux disks for root overlay"
-        );
+        anyhow::ensure!(extra_disks < 26, "too many Linux disks for root overlay");
         ctx.add_disk("root-overlay", disk, false)?;
     }
     // We boot our own init in every virtio-fs mode (not libkrun's init.krun,

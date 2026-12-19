@@ -227,6 +227,7 @@ impl Ctx {
         block_id: &str,
         uri: &str,
         read_only: bool,
+        token: Option<&str>,
     ) -> anyhow::Result<()> {
         use anyhow::Context;
         use std::io::{BufRead, BufReader};
@@ -234,15 +235,9 @@ impl Ctx {
         use std::process::{Command, Stdio};
         let mut command = Command::new("unkernel-disk-mount");
         command.arg(uri);
-        if block_id == "workspace" {
-            command.arg("--managed");
-        }
-        command.env_remove("BSDKRUN_MANAGED_TOKEN");
-        if block_id == "workspace" {
-            command.env(
-                "UKDISK_ATTACHMENT_TOKEN",
-                std::env::var("BSDKRUN_MANAGED_TOKEN")?,
-            );
+        command.env_remove("BSDKRUN_MANAGED_DISKS").env_remove("BSDKRUN_MANAGED_TOKEN");
+        if let Some(token) = token {
+            command.arg("--managed").env("UKDISK_ATTACHMENT_TOKEN", token);
         } else {
             command.env_remove("UKDISK_ATTACHMENT_TOKEN");
         }

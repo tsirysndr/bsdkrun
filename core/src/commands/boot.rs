@@ -29,12 +29,12 @@ use super::{
 
 /// Attach any `--attach-disk` images after the root disk. Block ids are
 /// `data0`, `data1`, … — libkrun only requires them to be unique.
-pub(crate) fn attach_extra_disks(ctx: &Ctx, disks: &[DiskSpec]) -> Result<()> {
+pub(crate) fn attach_extra_disks(ctx: &Ctx, disks: &[DiskSpec]) -> Result<usize> {
     for (i, disk) in disks.iter().enumerate() {
         let block_id = format!("data{i}");
         db::record_disk(&disk.path.to_string_lossy());
         if let Some(uri) = disk.remote_uri() {
-            ctx.add_remote_disk(&block_id, uri, disk.read_only)
+            ctx.add_remote_disk(&block_id, uri, disk.read_only, None)
         } else {
             ctx.add_disk(&block_id, &disk.path, disk.read_only)
         }
@@ -46,10 +46,18 @@ pub(crate) fn attach_extra_disks(ctx: &Ctx, disks: &[DiskSpec]) -> Result<()> {
             "attached disk"
         );
     }
-    if let Ok(uri) = std::env::var("BSDKRUN_MANAGED_DISK") {
-        ctx.add_remote_disk("workspace", &uri, false)?;
+    if let Ok(value) = std::env::var("BSDKRUN_MANAGED_DISKS") {
+        let managed: Vec<(String, String)> = serde_json::from_str(&value).context("invalid managed disk list")?;
+        for (index, (uri, token)) in managed.iter().enumerate() {
+            ctx.add_remote_disk(&format!("workspace{index}"), uri, false, Some(token))?;
+        }
+        return Ok(disks.len() + managed.len());
     }
-    Ok(())
+    if let Ok(uri) = std::env::var("BSDKRUN_MANAGED_DISK") {
+        ctx.add_remote_disk("workspace", &uri, false, Some(&std::env::var("BSDKRUN_MANAGED_TOKEN")?))?;
+        return Ok(disks.len() + 1);
+    }
+    Ok(disks.len())
 }
 
 /// Bring up user-mode networking (on by default). Returns the live gvproxy
@@ -1821,7 +1829,7 @@ pub(crate) fn configure_linux_ctx(
     }
     // Raw disks (`--attach-disk`) as virtio-blk. With a virtio-fs root there is
     // no root block device, so the first one is the guest's /dev/vda.
-    attach_extra_disks(ctx, &args.attach_disk)?;
+    let extra_disks = attach_extra_disks(ctx, &args.attach_disk)?;
     let overlay = std::env::var_os("BSDKRUN_EXTERNAL_ROOT_OVERLAY").map(PathBuf::from);
     if let Some(disk) = &overlay {
         anyhow::ensure!(
@@ -1832,7 +1840,7 @@ pub(crate) fn configure_linux_ctx(
             "external root overlay requires a virtio-fs root, external networking, and an absolute disk file"
         );
         anyhow::ensure!(
-            args.attach_disk.len() < 26,
+            extra_disks < 26,
             "too many Linux disks for root overlay"
         );
         ctx.add_disk("root-overlay", disk, false)?;
@@ -1845,7 +1853,7 @@ pub(crate) fn configure_linux_ctx(
                 .context("configuring virtio-fs root (needs a CONFIG_VIRTIO_FS=y kernel)")?;
             let mut cmdline = linux::virtiofs_cmdline(&args.console, net_up);
             if overlay.is_some() {
-                let letter = char::from(b'a' + args.attach_disk.len() as u8);
+                let letter = char::from(b'a' + extra_disks as u8);
                 cmdline.push_str(&format!(" bsdkrun.overlay_dev=/dev/vd{letter}"));
             }
             ctx.set_kernel(kernel, linux::kernel_format(), None, &cmdline)

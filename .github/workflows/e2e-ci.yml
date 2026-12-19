@@ -361,7 +361,10 @@ jobs:
       # the engine image is pulled into a fresh VM — so it gets its own
       # generous timeout and is the last of the ecosystem steps.
       - name: e2e — dagger module (detected, engine provisioned, function called)
-        # strict since run 32351370053 served its marker on x86_64
+        # Pin both sides of the nested Docker/Dagger integration fixture.
+        env:
+          BSDKRUN_CI_DAGGER_IMAGE: docker:29.10.0-dind
+          BSDKRUN_CI_DAGGER_VERSION: v0.21.12
         run: |
           set -eux
           d=$(mktemp -d)

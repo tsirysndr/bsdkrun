@@ -175,7 +175,15 @@ func DaggerCallStep(fn string) Step {
 FN=%q
 if [ -z "$FN" ]; then
   # No function named, so take the first conventional one this module has.
-  AVAILABLE=$(dagger functions 2>/dev/null | awk 'NR>1 {print $1}')
+  # Preserve the first engine error. Piping directly to awk would mask
+  # dagger's exit status and start a second ten-minute connection attempt.
+  if ! FUNCTIONS=$(dagger functions); then
+    for engine in $(docker ps -aq --filter name=dagger-engine-); do
+      docker logs --tail 60 "$engine" >&2 || true
+    done
+    exit 1
+  fi
+  AVAILABLE=$(printf '%%s\n' "$FUNCTIONS" | awk 'NR>1 {print $1}')
   for candidate in ci test build all; do
     if printf '%%s\n' "$AVAILABLE" | grep -qx "$candidate"; then
       FN="$candidate"
@@ -184,7 +192,7 @@ if [ -z "$FN" ]; then
   done
   if [ -z "$FN" ]; then
     echo "no ci, test, build or all function in this module. It exposes:"
-    dagger functions
+    printf '%%s\n' "$FUNCTIONS"
     echo
     echo "run one with: bsdkrun ci run --dagger-call <function>"
     exit 1

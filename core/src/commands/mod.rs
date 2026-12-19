@@ -110,7 +110,11 @@ pub(crate) fn save_attached_disks(vdir: &std::path::Path, disks: &[crate::cli::D
     let abs: Vec<crate::cli::DiskSpec> = disks
         .iter()
         .map(|d| crate::cli::DiskSpec {
-            path: std::fs::canonicalize(&d.path).unwrap_or_else(|_| d.path.clone()),
+            path: if d.remote_uri().is_some() {
+                d.path.clone()
+            } else {
+                std::fs::canonicalize(&d.path).unwrap_or_else(|_| d.path.clone())
+            },
             read_only: d.read_only,
             mount: d.mount.clone(),
             zfs: d.zfs.clone(),
@@ -137,7 +141,7 @@ pub(crate) fn load_attached_disks(vdir: &std::path::Path) -> Vec<crate::cli::Dis
     disks
         .into_iter()
         .filter(|d| {
-            let ok = d.path.exists();
+            let ok = d.remote_uri().is_some() || d.path.exists();
             if !ok {
                 tracing::warn!(
                     path = %d.path.display(),
@@ -323,4 +327,20 @@ pub(crate) fn basename(p: &std::path::Path) -> String {
     p.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| p.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod disk_attachment_tests {
+    use super::*;
+
+    #[test]
+    fn ukdisk_restart_keeps_unmounted_remote_attachment() {
+        let state = tempfile::tempdir().unwrap();
+        let disk = "ukdisk://localhost:10809:ro".parse().unwrap();
+        save_attached_disks(state.path(), &[disk]);
+        let saved = load_attached_disks(state.path());
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].remote_uri(), Some("ukdisk://localhost:10809"));
+        assert!(saved[0].read_only);
+    }
 }

@@ -1863,7 +1863,7 @@ pub struct LinuxArgs {
     #[arg(long = "mount", value_name = "HOST:GUEST[:ro]")]
     pub mounts: Vec<String>,
 
-    /// Attach a raw disk image as a virtio-blk block device (repeatable).
+    /// Attach a raw disk or ukdisk://HOST:PORT as a virtio-blk device (repeatable).
     /// Format: `PATH[:ro]` — append `:ro` for a read-only attachment. Unlike
     /// the virtio-fs rootfs, a block device gives the guest native-speed I/O
     /// (its own page cache, no per-file host round-trips) — format it inside
@@ -1995,7 +1995,7 @@ pub struct KernelArgs {
     #[arg(long)]
     pub disk: Option<PathBuf>,
 
-    /// Additional disk to attach as virtio-blk (repeatable).
+    /// Additional raw disk or ukdisk://HOST:PORT to attach as virtio-blk (repeatable).
     /// Format: PATH[:ro] — append `:ro` for a read-only attachment.
     #[arg(long = "attach-disk", value_name = "PATH[:ro]")]
     pub attach_disk: Vec<DiskSpec>,
@@ -2076,7 +2076,7 @@ pub struct OsvArgs {
     #[arg(long)]
     pub no_disk: bool,
 
-    /// Additional disk to attach as virtio-blk (repeatable).
+    /// Additional raw disk or ukdisk://HOST:PORT to attach as virtio-blk (repeatable).
     /// Format: PATH[:ro] — append `:ro` for a read-only attachment.
     #[arg(long = "attach-disk", value_name = "PATH[:ro]")]
     pub attach_disk: Vec<DiskSpec>,
@@ -2201,7 +2201,7 @@ pub struct FirmwareArgs {
     #[arg(long)]
     pub disk: PathBuf,
 
-    /// Additional disk to attach as virtio-blk (repeatable).
+    /// Additional raw disk or ukdisk://HOST:PORT to attach as virtio-blk (repeatable).
     /// Format: PATH[:ro] — append `:ro` for a read-only attachment.
     #[arg(long = "attach-disk", value_name = "PATH[:ro]")]
     pub attach_disk: Vec<DiskSpec>,
@@ -2252,7 +2252,7 @@ pub struct BsdArgs {
     #[arg(short, long)]
     pub force: bool,
 
-    /// Additional disk to attach as virtio-blk (repeatable).
+    /// Additional raw disk or ukdisk://HOST:PORT to attach as virtio-blk (repeatable).
     /// Format: PATH[:ro] — append `:ro` for a read-only attachment.
     #[arg(long = "attach-disk", value_name = "PATH[:ro]")]
     pub attach_disk: Vec<DiskSpec>,
@@ -2411,6 +2411,15 @@ impl FromStr for ZfsAttachSpec {
     }
 }
 
+impl DiskSpec {
+    /// Preserve the wire URI verbatim across stop/start, including bracketed IPv6.
+    pub fn remote_uri(&self) -> Option<&str> {
+        self.path
+            .to_str()
+            .filter(|path| path.starts_with("ukdisk://"))
+    }
+}
+
 impl FromStr for DiskSpec {
     type Err = String;
 
@@ -2430,6 +2439,26 @@ impl FromStr for DiskSpec {
             }
             _ => (base.to_string(), None),
         };
+        if let Some(authority) = path.strip_prefix("ukdisk://") {
+            let (host, port) = authority
+                .rsplit_once(':')
+                .ok_or("expected ukdisk://HOST:PORT")?;
+            let valid_host = if host.starts_with('[') && host.ends_with(']') {
+                host[1..host.len() - 1]
+                    .parse::<std::net::Ipv6Addr>()
+                    .is_ok()
+            } else {
+                !host.is_empty()
+                    && host
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+            };
+            if !valid_host || port.parse::<u16>().ok().filter(|n| *n > 0).is_none() {
+                return Err("expected ukdisk://HOST:PORT".into());
+            }
+        } else if s.starts_with("ukdisk://") {
+            return Err("expected ukdisk://HOST:PORT".into());
+        }
         Ok(DiskSpec {
             path: PathBuf::from(path),
             read_only,
@@ -2719,6 +2748,28 @@ mod tests {
         assert!(a.detach);
         assert_eq!(a.net.ports.len(), 1);
         assert_eq!(a.command, ["sh", "-c", "echo hi"]);
+    }
+
+    #[test]
+    fn ukdisk_keeps_the_endpoint_and_guest_mount_separate() {
+        let disk: DiskSpec = "ukdisk://[::1]:10809:/data:ro".parse().unwrap();
+        assert_eq!(disk.remote_uri(), Some("ukdisk://[::1]:10809"));
+        assert!(disk.read_only);
+        assert_eq!(disk.mount.as_deref(), Some("/data"));
+        for bad in [
+            "ukdisk://",
+            "ukdisk://host",
+            "ukdisk://host:0",
+            "ukdisk://host:2/path",
+            "ukdisk://user@host:80",
+        ] {
+            assert!(bad.parse::<DiskSpec>().is_err(), "{bad}");
+        }
+        assert!("local:disk.raw"
+            .parse::<DiskSpec>()
+            .unwrap()
+            .remote_uri()
+            .is_none());
     }
 
     #[test]

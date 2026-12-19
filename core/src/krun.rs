@@ -170,11 +170,28 @@ fn console_input_fd() -> anyhow::Result<i32> {
     Ok(fds[0])
 }
 
+/// Closing the pipe releases the mount even if libkrun exits the process
+/// without returning to Rust. A normal teardown also waits for final flush.
+#[cfg(feature = "boot")]
+struct RemoteMount(std::process::Child);
+
+#[cfg(feature = "boot")]
+impl Drop for RemoteMount {
+    fn drop(&mut self) {
+        drop(self.0.stdin.take());
+        match self.0.wait() {
+            Ok(status) if status.success() => {}
+            result => tracing::warn!(?result, "remote disk helper did not shut down cleanly"),
+        }
+    }
+}
+
 /// A libkrun configuration context. Freed on drop unless consumed by `start_enter`.
 #[cfg(feature = "boot")]
 pub struct Ctx {
     id: u32,
     entered: bool,
+    remote_disks: std::cell::RefCell<Vec<RemoteMount>>,
 }
 
 #[cfg(feature = "boot")]
@@ -188,6 +205,7 @@ impl Ctx {
         Ok(Ctx {
             id: id as u32,
             entered: false,
+            remote_disks: Default::default(),
         })
     }
 
@@ -201,6 +219,57 @@ impl Ctx {
             unsafe { krun_set_vm_config(self.id, num_vcpus, ram_mib) },
             "krun_set_vm_config",
         )?;
+        Ok(())
+    }
+
+    pub fn add_remote_disk(
+        &self,
+        block_id: &str,
+        uri: &str,
+        read_only: bool,
+    ) -> anyhow::Result<()> {
+        use anyhow::Context;
+        use std::io::{BufRead, BufReader};
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+        let mut command = Command::new("unkernel-disk-mount");
+        command.arg(uri);
+        if block_id == "workspace" {
+            command.arg("--managed");
+        }
+        command.env_remove("BSDKRUN_MANAGED_TOKEN");
+        if block_id == "workspace" {
+            command.env(
+                "UKDISK_ATTACHMENT_TOKEN",
+                std::env::var("BSDKRUN_MANAGED_TOKEN")?,
+            );
+        } else {
+            command.env_remove("UKDISK_ATTACHMENT_TOKEN");
+        }
+        if read_only {
+            command.arg("--read-only");
+        }
+        // Let EOF on the private control pipe trigger cleanup on VM termination.
+        let mut mount = RemoteMount(
+            command
+                .process_group(0)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .context("starting unkernel-disk-mount (install it on the host PATH)")?,
+        );
+        let mut path = String::new();
+        BufReader::new(mount.0.stdout.take().unwrap()).read_line(&mut path)?;
+        let path = Path::new(
+            path.strip_suffix('\n')
+                .context("remote disk helper exited before mount was ready")?,
+        );
+        anyhow::ensure!(
+            path.is_absolute() && path.is_file(),
+            "invalid mounted disk path"
+        );
+        self.add_disk(block_id, path, read_only)?;
+        self.remote_disks.borrow_mut().push(mount);
         Ok(())
     }
 

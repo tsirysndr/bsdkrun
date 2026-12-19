@@ -33,14 +33,21 @@ pub(crate) fn attach_extra_disks(ctx: &Ctx, disks: &[DiskSpec]) -> Result<()> {
     for (i, disk) in disks.iter().enumerate() {
         let block_id = format!("data{i}");
         db::record_disk(&disk.path.to_string_lossy());
-        ctx.add_disk(&block_id, &disk.path, disk.read_only)
-            .with_context(|| format!("attaching disk {}", disk.path.display()))?;
+        if let Some(uri) = disk.remote_uri() {
+            ctx.add_remote_disk(&block_id, uri, disk.read_only)
+        } else {
+            ctx.add_disk(&block_id, &disk.path, disk.read_only)
+        }
+        .with_context(|| format!("attaching disk {}", disk.path.display()))?;
         info!(
             id = %block_id,
             path = %disk.path.display(),
             read_only = disk.read_only,
             "attached disk"
         );
+    }
+    if let Ok(uri) = std::env::var("BSDKRUN_MANAGED_DISK") {
+        ctx.add_remote_disk("workspace", &uri, false)?;
     }
     Ok(())
 }

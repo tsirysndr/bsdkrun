@@ -1041,6 +1041,26 @@ host, and it composes with `-v` (persistent volume) and every Linux root mode.
 Linux guests can also attach **raw disk images** as `virtio-blk` devices with
 `--attach-disk PATH[:ro]` (repeatable) — see [Disks](#disks).
 
+**Remote block disks (UKDISK).** Linux, FreeBSD and NetBSD guests can attach an
+Unkernel disk export at boot. Install the host helper from the Unkernel checkout
+with `cargo install --locked --path native/crates/remote-disk --features mount --bin unkernel-disk-mount`
+and put its binary directory on the VM launcher's PATH. Linux needs access to
+`/dev/fuse` and `fusermount3` or `fusermount`. macOS needs a working macFUSE mount.
+
+```sh
+bsdkrun linux --attach-disk ukdisk://127.0.0.1:10809 alpine
+bsdkrun freebsd --attach-disk ukdisk://127.0.0.1:10809:ro
+```
+
+The host holds a single UKDISK connection and presents a fixed-size raw
+device through virtio-blk. The plain URI leaves the disk unformatted. The
+optional Linux `:/guest/path` suffix invokes the usual guest formatting and
+mount behavior. Stop/start records the URI and opens a fresh connection at
+the next boot. Use a dedicated export per tenant over loopback or an
+authenticated tunnel; a plain TCP endpoint grants disk access to its callers.
+An interrupted write has an uncertain outcome. Recover the disk before
+restarting a VM after a transport failure.
+
 How it works — no daemon:
 
 - **`-d` detached** — bsdkrun forks; the child `setsid`s, wires the guest console (`hvc0`) to a

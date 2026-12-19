@@ -47,8 +47,9 @@ func DaggerEnv() map[string]string {
 		// dind serves TLS on 2376 unless this is empty; the CLI talks to the
 		// local socket, and a half-configured TLS daemon is a confusing way to
 		// fail.
-		"DOCKER_TLS_CERTDIR": "",
-		"DOCKER_HOST":        "unix:///var/run/docker.sock",
+		"DOCKER_TLS_CERTDIR":               "",
+		"_EXPERIMENTAL_DAGGER_RUNNER_HOST": "unix:///run/bsdkrun-dagger/engine.sock",
+		"DOCKER_HOST":                      "unix:///var/run/docker.sock",
 		// The engine writes progress as a TTY animation otherwise, which in a
 		// captured log is thousands of cursor-movement escapes.
 		"NO_COLOR":                 "1",
@@ -140,16 +141,27 @@ dagger version`,
 VER=$(dagger version 2>/dev/null | awk '{print $2}')
 [ -n "$VER" ] || { echo "dagger did not report a version"; exit 1; }
 IMG="registry.dagger.io/engine:$VER"
-if docker image inspect "$IMG" >/dev/null 2>&1; then
-  echo "$IMG already present"
-  exit 0
+if ! docker image inspect "$IMG" >/dev/null 2>&1; then
+  for attempt in 1 2 3; do
+    echo "pulling $IMG (attempt $attempt)"
+    docker pull "$IMG" && break
+    sleep 5
+  done
+  docker image inspect "$IMG" >/dev/null
 fi
-for attempt in 1 2 3; do
-  echo "pulling $IMG (attempt $attempt)"
-  if docker pull "$IMG"; then exit 0; fi
-  sleep 5
+# Expose the engine's Unix socket within this VM. The CLI can speak gRPC
+# directly without wrapping every connection in a Docker exec stream.
+socketdir=/run/bsdkrun-dagger
+mkdir -p -m 0700 "$socketdir"
+engine=dagger-engine-bsdkrun
+docker rm -f "$engine" >/dev/null 2>&1 || true
+docker run -d --privileged --name "$engine" -v "$socketdir:/run/dagger" \
+  -v "bsdkrun-dagger-state-$VER:/var/lib/dagger" "$IMG" --debug
+for i in $(seq 1 60); do
+  [ -S "$socketdir/engine.sock" ] && exit 0
+  sleep 1
 done
-echo "could not pull $IMG after 3 attempts"
+docker logs --tail 60 "$engine" >&2
 exit 1`,
 		},
 	}

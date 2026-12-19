@@ -1177,7 +1177,9 @@ mod tests {
             s.contains("if [ -d /nix/store ]; then export NIX_CONFIG='build-users-group ='; fi")
         );
         let cfg = s.find("NIX_CONFIG").expect("NIX_CONFIG exported");
-        let agent = s.find("/sbin/bsdkrun-agent").expect("agent started");
+        let agent = s
+            .find("&& /sbin/bsdkrun-agent >")
+            .expect("background agent started");
         assert!(cfg < agent, "NIX_CONFIG must be exported before the agent");
     }
 

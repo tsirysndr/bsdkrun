@@ -18,6 +18,50 @@ shipped alongside it.
 
 ## [Unreleased]
 
+## [0.12.3] — 2026-12-20
+
+### Added
+
+- **Remote block disks (`ukdisk://`).** `--attach-disk ukdisk://HOST:PORT`
+  attaches an Unkernel disk export to Linux, FreeBSD and NetBSD guests as a
+  virtio-blk device, with the usual `:ro` and Linux `:/guest/path` suffixes.
+  The host-side `unkernel-disk-mount` helper (on `PATH`) holds a single
+  connection and presents a fixed-size raw device; closing its control pipe
+  releases the mount even if libkrun exits the process. The URI is recorded
+  verbatim (bracketed IPv6 included) and reconnected on stop/start. See the
+  README for the security and interrupted-write caveats.
+- **Externally managed networking and disks.** For embedding bsdkrun under
+  another orchestrator: `BSDKRUN_EXTERNAL_NET` attaches the guest NIC to a
+  caller-owned Unix socket (with `BSDKRUN_EXTERNAL_AGENT_PORT` for the agent
+  forward), `BSDKRUN_EXTERNAL_ROOTFS` / `BSDKRUN_EXTERNAL_BSD_DISK` supply the
+  root, `BSDKRUN_EXTERNAL_ROOT_OVERLAY` keeps a Linux virtio-fs root's writes
+  on an ext4 overlay disk, and `BSDKRUN_MANAGED_DISKS` attaches several
+  token-authenticated remote disks. `bsdkrun probe` advertises each feature.
+
+### Changed
+
+- **Default Linux kernel is 7.3.10** (from 7.3.5, via 7.3.8). On x86_64 the
+  SMP build is selected, because the original 7.3.10 x86 image cannot
+  enumerate libkrun's MP table.
+
+### Fixed
+
+- **Writes into an image rootfs stay inside it.** Injecting the agent and
+  init now resolves each path component and refuses to follow a symlink out
+  of the image, replacing a symlinked target instead of writing through it.
+- **The ext4 root overlay survives reboots.** The agent strips stale
+  `trusted.overlay.origin` handles from the upper layer before each mount,
+  since they point at inodes of a previous virtio-fs session; metadata-only
+  copies fail the boot rather than materialising as empty files.
+- **BSD shutdown no longer hangs on a guest whose agent never started.**
+  The poweroff request through the agent is now bounded.
+- **Volume removal** force-removes read-only directories (Nix-built images
+  ship `0555` trees), and images without `/nix` no longer trip the Nix
+  store unlock.
+- **CI: the Dagger fixture is pinned** (`docker:29.10.0-dind`, Dagger
+  v0.21.12), connects straight to the engine socket inside the VM, and
+  surfaces the first engine error instead of retrying for ten minutes.
+
 ## [0.12.2] — 2026-11-21
 
 ### Fixed

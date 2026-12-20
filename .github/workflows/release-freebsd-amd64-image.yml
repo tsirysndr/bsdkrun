@@ -93,16 +93,17 @@ jobs:
           # calibration is skipped either way. See freebsd_cmdline() in bsdkrun.
 
           # 2. Build the FIRECRACKER kernel (no ACPI, MPTable, virtio-mmio + serial
-          #    console built in). -DNO_MODULES: the config is monolithic, so skip the
-          #    (slow) module build. Dump the tail on failure.
+          #    console built in) and matching modules for ZFS data disks.
+          MODULES="zfs opensolaris acl_nfs4 krpc"
           NJ="$(sysctl -n hw.ncpu)"
-          if ! make -C /usr/src buildkernel KERNCONF=FIRECRACKER -DNO_MODULES -j"$NJ" \
+          if ! make -C /usr/src buildkernel KERNCONF=FIRECRACKER MODULES_OVERRIDE="$MODULES" -j"$NJ" \
                  > /tmp/buildkernel.log 2>&1; then
             echo "=== buildkernel FAILED (tail) ==="; tail -60 /tmp/buildkernel.log; exit 1
           fi
-          make -C /usr/src installkernel KERNCONF=FIRECRACKER -DNO_MODULES DESTDIR="$ROOT"
+          make -C /usr/src installkernel KERNCONF=FIRECRACKER MODULES_OVERRIDE="$MODULES" DESTDIR="$ROOT"
           KERNEL="/usr/obj/usr/src/amd64.amd64/sys/FIRECRACKER/kernel"
           test -f "$KERNEL"
+          for module in $MODULES; do test -s "$ROOT/boot/kernel/$module.ko"; done
 
           # 3. Config: root on vtbd0, DHCP on vtnet0, serial console, agent.
           cat > "$ROOT/etc/rc.conf" <<'EOF'
@@ -110,6 +111,8 @@ jobs:
           ifconfig_vtnet0="DHCP"
           sshd_enable="NO"
           sendmail_enable="NONE"
+          kld_list="zfs"
+          zfs_enable="YES"
           bsdkrun_agent_enable="YES"
           EOF
           cat > "$ROOT/etc/fstab" <<'EOF'

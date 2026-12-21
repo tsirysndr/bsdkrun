@@ -36,7 +36,7 @@
  	virtio_mmio_attach,
  	virtio_mmio_detach,
  	NULL
-@@ -248,29 +238,33 @@
+@@ -248,29 +238,34 @@
  int
  virtio_mmio_match(struct device *parent, void *cfdata, void *aux)
  {
@@ -53,6 +53,7 @@
 +	    == VIRTIO_MMIO_MAGIC &&
 +	    bus_space_read_4(ia->ia_memt, ioh, VIRTIO_MMIO_DEVICE_ID) == 1;
 +	bus_space_unmap(ia->ia_memt, ioh, ia->ia_msize);
++	ia->ia_iosize = 0;
 +	return match;
  }
  
@@ -83,7 +84,15 @@
  	    0, &sc->sc_ioh))
  		panic("%s: bus_space_map failed!", __func__);
  
-@@ -338,7 +332,8 @@
+@@ -301,6 +296,7 @@
+ 		bus_space_write_4(sc->sc_iot, sc->sc_ioh,
+ 		    VIRTIO_MMIO_GUEST_PAGE_SIZE, PAGE_SIZE);
+ 
++	vsc->sc_version_1 = sc->sc_version == 2;
+ 	vsc->sc_ops = &virtio_mmio_ops;
+ 	vsc->sc_dmat = sc->sc_dmat;
+ 	sc->sc_config_offset = VIRTIO_MMIO_CONFIG;
+@@ -338,7 +334,8 @@
  	struct virtio_mmio_attach_args *vma =
  	    (struct virtio_mmio_attach_args *)va;
  
@@ -93,7 +102,7 @@
  	    virtio_mmio_intr, sc, vsc->sc_dev.dv_xname);
  	if (sc->sc_ih == NULL) {
  		printf("%s: couldn't establish interrupt\n",
-@@ -362,7 +357,8 @@
+@@ -362,7 +359,8 @@
  	}
  	KASSERT(vsc->sc_child == 0 || vsc->sc_child == VIRTIO_CHILD_ERROR);
  	KASSERT(vsc->sc_vqs == 0);
@@ -103,3 +112,36 @@
  	sc->sc_ih = 0;
  	if (sc->sc_iosize)
  		bus_space_unmap(sc->sc_iot, sc->sc_ioh, sc->sc_iosize);
+@@ -412,6 +410,16 @@
+ 	    VIRTIO_MMIO_HOST_FEATURES_SEL, 0);
+ 	host = bus_space_read_4(sc->sc_iot, sc->sc_ioh,
+ 				VIRTIO_MMIO_HOST_FEATURES);
++	if (vsc->sc_version_1) {
++		vsc->sc_driver_features |= VIRTIO_F_VERSION_1;
++		vsc->sc_driver_features &= ~VIRTIO_F_NOTIFY_ON_EMPTY;
++		bus_space_write_4(sc->sc_iot, sc->sc_ioh,
++		    VIRTIO_MMIO_HOST_FEATURES_SEL, 1);
++		host |= (uint64_t)bus_space_read_4(sc->sc_iot, sc->sc_ioh,
++		    VIRTIO_MMIO_HOST_FEATURES) << 32;
++		if (!(host & VIRTIO_F_VERSION_1))
++			return ENXIO;
++	}
+ 	neg = host & vsc->sc_driver_features;
+ #if VIRTIO_DEBUG
+ 	if (guest_feature_names)
+@@ -421,6 +429,15 @@
+ 	    VIRTIO_MMIO_GUEST_FEATURES_SEL, 0);
+ 	bus_space_write_4(sc->sc_iot, sc->sc_ioh,
+ 			  VIRTIO_MMIO_GUEST_FEATURES, neg);
++	if (vsc->sc_version_1) {
++		bus_space_write_4(sc->sc_iot, sc->sc_ioh,
++		    VIRTIO_MMIO_GUEST_FEATURES_SEL, 1);
++		bus_space_write_4(sc->sc_iot, sc->sc_ioh,
++		    VIRTIO_MMIO_GUEST_FEATURES, neg >> 32);
++		virtio_mmio_set_status(vsc, VIRTIO_CONFIG_DEVICE_STATUS_FEATURES_OK);
++		if (!(virtio_mmio_get_status(vsc) & VIRTIO_CONFIG_DEVICE_STATUS_FEATURES_OK))
++			return ENXIO;
++	}
+ 	vsc->sc_active_features = neg;
+ 	if (neg & VIRTIO_F_RING_INDIRECT_DESC)
+ 		vsc->sc_indirect = 1;

@@ -61,15 +61,21 @@ awk '
 ' rootmnt/.profile > profile
 cat profile >rootmnt/.profile
 mkdir -p rootmnt/usr/local/sbin rootmnt/usr/libexec
+# Replace only the ramdisk sysctl hard link. Its installer-only variant
+# silently ignores queries such as hw.ncpuonline.
+rm rootmnt/sbin/sysctl
+install -m 555 /sbin/sysctl rootmnt/sbin/sysctl
 install -m 755 "$agent" rootmnt/usr/local/sbin/bsdkrun-agent
 install -m 555 /usr/libexec/ld.so rootmnt/usr/libexec/
 ldd "$agent" > libraries
+ldd /sbin/sysctl >> libraries
 awk '$NF ~ /^\// {print $NF}' libraries | while read -r lib; do
-    [ -f "$lib" ] && [ "$lib" != "$agent" ] || continue
+    [ -f "$lib" ] && [ "$lib" != "$agent" ] && [ "$lib" != /sbin/sysctl ] || continue
     mkdir -p "rootmnt$(dirname "$lib")"
     cp -L "$lib" "rootmnt$lib"
 done
 # Test the installed binary against the *image's* shared libraries.
+chroot rootmnt /sbin/sysctl -n hw.ncpuonline | grep -qx 2
 chroot rootmnt /usr/local/sbin/bsdkrun-agent ssh status >/dev/null || test "$?" = 1
 umount rootmnt
 fsck_ffs -fn "/dev/r${dstdev}a"

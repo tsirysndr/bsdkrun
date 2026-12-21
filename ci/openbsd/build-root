@@ -26,6 +26,13 @@ ftp -Vo SHA256.sig "$mirror/amd64/SHA256.sig"
 signify -C -p /etc/signify/openbsd-80-base.pub -x SHA256.sig bsd.rd
 tar xzf sys.tar.gz
 patch -p0 < "$scripts/stack-query.patch"
+# Reuse the release's modern virtio MMIO transport with KVM/ISA IRQs.
+cp sys/dev/fdt/virtio_mmio.c sys/arch/amd64/isa/virtio_krun.c
+patch -p0 < "$scripts/virtio-krun.patch"
+cat >>sys/arch/amd64/conf/files.amd64 <<'EOF'
+attach virtio at isa with virtio_krun
+file arch/amd64/isa/virtio_krun.c virtio_krun
+EOF
 gzip -dc bsd.rd > installer
 rdsetroot -x installer installer.fs
 srcdev=$(vnconfig installer.fs)
@@ -58,6 +65,12 @@ gzip -nc root.img > "$out/openbsd-amd64-root.img.gz"
 
 # Match the embedded disk capacity to the actual filesystem image.
 sed 's/MINIROOTSIZE=[0-9]*/MINIROOTSIZE=65536/' sys/arch/amd64/conf/RAMDISK_CD > sys/arch/amd64/conf/BSDKRUN
+# libkrun allocates consecutive 4 KiB slots and IRQs 5 through 15.
+slot=0
+while [ "$slot" -lt 11 ]; do
+    printf 'virtio%d at isa? iomem 0x%x iosiz 0x1000 irq %d\n' "$((slot+16))" "$((0xd0000000+slot*4096))" "$((5+slot))"
+    slot=$((slot+1))
+done >>sys/arch/amd64/conf/BSDKRUN
 config -s "$work/sys" -b "$work/obj" "$work/sys/arch/amd64/conf/BSDKRUN"
 (cd obj && make -j2)
 cp obj/bsd "$out/openbsd.elf"

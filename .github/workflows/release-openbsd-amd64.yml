@@ -50,7 +50,7 @@ jobs:
           name: openbsd-amd64
           path: dist/*
       - name: Publish rolling image and agent
-        if: github.event_name == 'workflow_dispatch' && inputs.tag == ''
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.tag == ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: openbsd-amd64

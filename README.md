@@ -427,7 +427,7 @@ bsdkrun openbsd
 ```
 
 Choose **S** at the OpenBSD installer prompt to open a root shell. The command
-downloads the rolling OpenBSD 7.8 kernel on first use. To boot a local build,
+downloads the rolling OpenBSD 8.0 kernel on first use. To boot a local build,
 use `bsdkrun openbsd --kernel ./openbsd-amd64-pvh.elf`.
 
 This profile runs on one vCPU with a serial console. Its FFS root lives in RAM,

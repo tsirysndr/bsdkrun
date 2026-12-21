@@ -1,7 +1,7 @@
 #!/bin/sh
-# Run as root in the disposable OpenBSD 7.8 amd64 build VM.
+# Run as root in the disposable OpenBSD 8.0 amd64 build VM.
 set -eu
-test "$(uname -smr)" = "OpenBSD 7.8 amd64"
+test "$(uname -smr)" = "OpenBSD 8.0 amd64"
 out=$(realpath "$1")
 agent=$(realpath "$2")
 work=$(mktemp -d)
@@ -16,13 +16,13 @@ cleanup() {
     [ -z "$srcdev" ] || vnconfig -u "$srcdev"
 }
 trap cleanup EXIT
-mirror=https://cdn.openbsd.org/pub/OpenBSD/7.8
+mirror=https://cdn.openbsd.org/pub/OpenBSD/8.0
 ftp -Vo sys.tar.gz "$mirror/sys.tar.gz"
 ftp -Vo SHA256.sig "$mirror/SHA256.sig"
-signify -C -p /etc/signify/openbsd-78-base.pub -x SHA256.sig sys.tar.gz
+signify -C -p /etc/signify/openbsd-80-base.pub -x SHA256.sig sys.tar.gz
 ftp -Vo bsd.rd "$mirror/amd64/bsd.rd"
 ftp -Vo SHA256.sig "$mirror/amd64/SHA256.sig"
-signify -C -p /etc/signify/openbsd-78-base.pub -x SHA256.sig bsd.rd
+signify -C -p /etc/signify/openbsd-80-base.pub -x SHA256.sig bsd.rd
 tar xzf sys.tar.gz
 gzip -dc bsd.rd > installer
 rdsetroot -x installer installer.fs
@@ -42,7 +42,7 @@ install -m 755 "$agent" rootmnt/usr/local/sbin/bsdkrun-agent
 install -m 555 /usr/libexec/ld.so rootmnt/usr/libexec/
 ldd "$agent" > libraries
 awk '$NF ~ /^\// {print $NF}' libraries | while read -r lib; do
-    [ "$lib" != "$agent" ] || continue
+    [ -f "$lib" ] && [ "$lib" != "$agent" ] || continue
     mkdir -p "rootmnt$(dirname "$lib")"
     cp -L "$lib" "rootmnt$lib"
 done

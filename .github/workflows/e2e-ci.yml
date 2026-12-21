@@ -486,6 +486,18 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: ci/go.mod
+          cache-dependency-path: ci/go.sum
+
+      - name: Download Spindle test dependencies
+        working-directory: ci
+        run: |
+          for attempt in 1 2 3; do
+            if go mod download; then exit 0; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            # A reset HTTP/2 connection can interrupt several module downloads.
+            export GODEBUG=http2client=0
+            sleep "$((attempt * 5))"
+          done
 
       - name: Unit tests (spindle build)
         run: go -C ci test -tags spindle ./...

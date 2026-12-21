@@ -53,8 +53,14 @@ if /usr/local/bin/git --version >/dev/null && test -x /usr/sbin/pkg_add && test 
     echo "bsdkrun: terminal disk ready"
 fi
 RC
+mkdir -p root/usr/local/lib root/var/run
+chroot root /sbin/ldconfig /usr/lib /usr/local/lib /usr/X11R6/lib
 chroot root /usr/sbin/pkg_add -I sudo-- bash zsh git github-cli tig neovim btop atuin eza ripgrep fzf node neofetch uv crush fd
+chroot root /sbin/ldconfig -R
 pkg_add -I curl node bash coreutils
+mkdir -p "$work/build-bin"
+ln -s "$(command -v gsha256sum || command -v sha256sum)" "$work/build-bin/sha256sum"
+export PATH="$work/build-bin:$PATH"
 /usr/local/bin/bash "$tools/guest/tools/install-console-tools.sh" "$work/root" bsd /root
 /usr/local/bin/bash "$tools/guest/tools/install-autosuggestions.sh" "$work/root" zsh
 sh "$tools/guest/bsd/install-pi.sh" "$work/root" openbsd

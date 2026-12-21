@@ -112,7 +112,20 @@
  	sc->sc_ih = 0;
  	if (sc->sc_iosize)
  		bus_space_unmap(sc->sc_iot, sc->sc_ioh, sc->sc_iosize);
-@@ -412,6 +410,16 @@
+@@ -383,6 +381,12 @@
+ 	struct virtio_mmio_softc *sc = (struct virtio_mmio_softc *)vsc;
+ 	uint64_t host, neg;
+ 
++	/* vio can reset and retry when the host advertises unsupported
++	 * combinations of offloads. Restart the device status handshake. */
++	if (virtio_mmio_get_status(vsc) == 0) {
++		virtio_mmio_set_status(vsc, VIRTIO_CONFIG_DEVICE_STATUS_ACK);
++		virtio_mmio_set_status(vsc, VIRTIO_CONFIG_DEVICE_STATUS_DRIVER);
++	}
+ 	vsc->sc_active_features = 0;
+ 
+ 	/*
+@@ -412,6 +416,16 @@
  	    VIRTIO_MMIO_HOST_FEATURES_SEL, 0);
  	host = bus_space_read_4(sc->sc_iot, sc->sc_ioh,
  				VIRTIO_MMIO_HOST_FEATURES);
@@ -129,7 +142,7 @@
  	neg = host & vsc->sc_driver_features;
  #if VIRTIO_DEBUG
  	if (guest_feature_names)
-@@ -421,6 +429,15 @@
+@@ -421,6 +435,15 @@
  	    VIRTIO_MMIO_GUEST_FEATURES_SEL, 0);
  	bus_space_write_4(sc->sc_iot, sc->sc_ioh,
  			  VIRTIO_MMIO_GUEST_FEATURES, neg);

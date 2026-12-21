@@ -1,0 +1,24 @@
+--- sys/arch/amd64/amd64/cpu.c
++++ sys/arch/amd64/amd64/cpu.c
+@@ -1062,7 +1062,9 @@
+ 	atomic_setbits_int(&ci->ci_flags, CPUF_PRESENT);
+ 
+ 	lapic_enable();
++#ifndef SMALL_KERNEL
+ 	cpu_ucode_apply(ci);
++#endif
+ 	cpu_tsx_disable(ci);
+ 
+ 	if ((ci->ci_flags & CPUF_IDENTIFIED) == 0) {
+@@ -1120,9 +1122,11 @@
+ 	pvbus_init_cpu();
+ #endif
+ 
++#ifndef SMALL_KERNEL
+ 	/* Re-initialise memory range handling on AP */
+ 	if (mem_range_softc.mr_op != NULL)
+ 		mem_range_softc.mr_op->initAP(&mem_range_softc);
++#endif
+ 
+ 	s = splhigh();
+ 	lcr8(0);

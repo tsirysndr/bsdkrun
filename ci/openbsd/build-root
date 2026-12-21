@@ -26,6 +26,7 @@ ftp -Vo SHA256.sig "$mirror/amd64/SHA256.sig"
 signify -C -p /etc/signify/openbsd-80-base.pub -x SHA256.sig bsd.rd
 tar xzf sys.tar.gz
 patch -p0 < "$scripts/stack-query.patch"
+patch -p0 < "$scripts/smp-ramdisk.patch"
 # Reuse the release's modern virtio MMIO transport with KVM/ISA IRQs.
 cp sys/dev/fdt/virtio_mmio.c sys/arch/amd64/isa/virtio_krun.c
 patch -p0 < "$scripts/virtio-krun.patch"
@@ -75,7 +76,7 @@ awk '$NF ~ /^\// {print $NF}' libraries | while read -r lib; do
     cp -L "$lib" "rootmnt$lib"
 done
 # Test the installed binary against the *image's* shared libraries.
-chroot rootmnt /sbin/sysctl -n hw.ncpuonline | grep -qx 2
+test "$(chroot rootmnt /sbin/sysctl -n hw.ncpuonline)" = "$(sysctl -n hw.ncpuonline)"
 chroot rootmnt /usr/local/sbin/bsdkrun-agent ssh status >/dev/null || test "$?" = 1
 umount rootmnt
 fsck_ffs -fn "/dev/r${dstdev}a"

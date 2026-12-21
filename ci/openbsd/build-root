@@ -4,6 +4,7 @@ set -eu
 test "$(uname -smr)" = "OpenBSD 8.0 amd64"
 out=$(realpath "$1")
 agent=$(realpath "$2")
+scripts=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 cd "$work"
 mkdir srcmnt rootmnt obj
@@ -24,6 +25,7 @@ ftp -Vo bsd.rd "$mirror/amd64/bsd.rd"
 ftp -Vo SHA256.sig "$mirror/amd64/SHA256.sig"
 signify -C -p /etc/signify/openbsd-80-base.pub -x SHA256.sig bsd.rd
 tar xzf sys.tar.gz
+patch -p0 < "$scripts/stack-query.patch"
 gzip -dc bsd.rd > installer
 rdsetroot -x installer installer.fs
 srcdev=$(vnconfig installer.fs)

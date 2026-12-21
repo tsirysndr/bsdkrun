@@ -1,0 +1,37 @@
+--- sys/kern/kern_sysctl.c
++++ sys/kern/kern_sysctl.c
+@@ -222,6 +222,21 @@
+ 	rw_exit_write(&sysctl_lock);
+ }
+ 
++#ifdef SMALL_KERNEL
++/* libc needs the calling process's stack bounds for pthread_stackseg_np. */
++static int
++ramdisk_vm_sysctl(int *name, u_int namelen, void *oldp, size_t *oldlenp,
++    void *newp, size_t newlen, struct proc *p)
++{
++	struct process *pr = p->p_p;
++
++	if (namelen != 1 || name[0] != VM_PSSTRINGS)
++		return (EOPNOTSUPP);
++	return (sysctl_rdstruct(oldp, oldlenp, newp, &pr->ps_strings,
++	    sizeof(pr->ps_strings)));
++}
++#endif
++
+ int
+ sys_sysctl(struct proc *p, void *v, register_t *retval)
+ {
+@@ -271,7 +286,11 @@
+ 		dolock = 0;
+ 		fn = net_sysctl;
+ 		break;
+-#ifndef SMALL_KERNEL
++#ifdef SMALL_KERNEL
++	case CTL_VM:
++		fn = ramdisk_vm_sysctl;
++		break;
++#else
+ 	case CTL_VM:
+ 		fn = uvm_sysctl;
+ 		break;

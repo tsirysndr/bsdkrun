@@ -18,6 +18,13 @@ shipped alongside it.
 
 ## [Unreleased]
 
+## [0.12.4] — 2026-12-21
+
+- Boot OpenBSD 8.0 amd64 on Linux/KVM with `bsdkrun openbsd --cpus 4`.
+  The RAM-backed guest supports 1–32 vCPUs, DHCP, DNS and guest agent
+  commands. Releases include the kernel, FFS root image and native agent.
+- FreeBSD amd64 images now build and load ZFS modules matching the guest kernel.
+
 ## [0.12.3] — 2026-12-20
 
 ### Added

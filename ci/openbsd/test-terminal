@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Tsiry Sandratraina
+"""Require a multi-user boot, a writable disk root and the packaged tools."""
+import os
+import pty
+import select
+import subprocess
+import sys
+import tempfile
+import time
+
+cli, kernel, image = sys.argv[1:]
+with tempfile.TemporaryDirectory() as state:
+    master, slave = pty.openpty()
+    vm = subprocess.Popen([cli, "kernel", "--kernel", kernel, "--disk", image,
+                           "--persist", "--cpus", "4", "--mem", "768", "--no-net"],
+                          stdin=slave, stdout=slave, stderr=slave,
+                          env={**os.environ, "BSDKRUN_STATE": state, "KRUN_PVH": "1"})
+    os.close(slave)
+    log = bytearray()
+    try:
+        deadline = time.monotonic() + 180
+        while time.monotonic() < deadline and vm.poll() is None:
+            if select.select([master], [], [], 1)[0]:
+                data = os.read(master, 8192)
+                sys.stdout.buffer.write(data)
+                sys.stdout.buffer.flush()
+                log.extend(data)
+                if b"bsdkrun: terminal disk ready" in log and b"root on sd0a" in log:
+                    break
+        else:
+            raise SystemExit("OpenBSD terminal disk did not reach multi-user startup")
+    finally:
+        vm.terminate()
+        try:
+            vm.wait(5)
+        except subprocess.TimeoutExpired:
+            vm.kill()
+            vm.wait()
+        os.close(master)

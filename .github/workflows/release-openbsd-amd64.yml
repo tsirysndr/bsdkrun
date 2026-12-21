@@ -17,6 +17,24 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: tsirysndr/unkernel
+          ref: 6e6f6147f34abe2de7ee880283aa234d69e8e122
+          path: unkernel-tools
+          persist-credentials: false
+      - name: Fetch the OpenBSD amd64 Herder bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          name=herder-openbsd-x86_64.tar.gz
+          tag=v261209-94b187d
+          repo=tsirysndr/unkernel-assets
+          digest=$(gh release view "$tag" --repo "$repo" --json assets --jq ".assets[] | select(.name == \"$name\") | .digest")
+          test "${digest%%:*}" = sha256
+          gh release download "$tag" --repo "$repo" --pattern "$name"
+          echo "${digest#sha256:}  $name" | sha256sum -c -
       - name: Start native OpenBSD build VM
         uses: cross-platform-actions/action@v1.8.0
         with:
@@ -36,10 +54,13 @@ jobs:
           mkdir -p dist
           cp "$CARGO_TARGET_DIR/release/bsdkrun-agent" dist/bsdkrun-agent.openbsd-x86_64
           sudo sh ci/openbsd/build-root dist dist/bsdkrun-agent.openbsd-x86_64
+          sudo sh ci/openbsd/build-terminal-root dist dist/bsdkrun-agent.openbsd-x86_64 unkernel-tools
       - name: Link PVH entry and checksum assets
         run: |
           ci/openbsd/build-pvh dist/openbsd.elf dist/openbsd-amd64-pvh.elf
-          rm dist/openbsd.elf
+          ci/openbsd/build-pvh dist/openbsd-disk.elf dist/openbsd-amd64-terminal-pvh.elf
+          gzip -n dist/openbsd-amd64-terminal-pvh.elf
+          rm dist/openbsd-disk.elf dist/openbsd.elf
           gzip -n dist/openbsd-amd64-pvh.elf
           cd dist
           for asset in *.gz bsdkrun-agent.openbsd-x86_64; do
@@ -55,6 +76,9 @@ jobs:
           tar xzf host.tgz
           gzip -dc "$GITHUB_WORKSPACE/dist/openbsd-amd64-pvh.elf.gz" > openbsd.elf
           sudo -n runuser -u "$(id -un)" -g "$(stat -c %G /dev/kvm)" -- "$GITHUB_WORKSPACE/ci/openbsd/test-smp" "$PWD/bsdkrun" "$PWD/openbsd.elf"
+          gzip -dc "$GITHUB_WORKSPACE/dist/openbsd-amd64-terminal.img.gz" | dd of=terminal.img bs=1M conv=sparse status=none
+          gzip -dc "$GITHUB_WORKSPACE/dist/openbsd-amd64-terminal-pvh.elf.gz" > terminal.elf
+          sudo -n runuser -u "$(id -un)" -g "$(stat -c %G /dev/kvm)" -- "$GITHUB_WORKSPACE/ci/openbsd/test-terminal" "$PWD/bsdkrun" "$PWD/terminal.elf" "$PWD/terminal.img"
       - uses: actions/upload-artifact@v4
         with:
           name: openbsd-amd64

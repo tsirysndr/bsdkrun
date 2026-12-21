@@ -432,8 +432,15 @@ use `bsdkrun openbsd --kernel ./openbsd-amd64-pvh.elf`.
 
 This profile runs on one vCPU with a serial console. Its FFS root lives in RAM,
 so changes last for the current boot. The release includes the matching root
-image and the native OpenBSD agent. The profile currently lacks guest networking
-and a persistent disk root, so use the console for commands.
+image and the native OpenBSD agent. At boot, `vio0` obtains an IPv4 address,
+default route and DNS server through DHCP. The agent starts before you choose
+a console action. From another host terminal, run `bsdkrun ps` and then
+`bsdkrun exec <id> /sbin/ifconfig vio0` to inspect the connection.
+
+Standalone networking uses gvproxy. A worker can instead supply its private
+Ethernet socket and agent forward through `BSDKRUN_EXTERNAL_NET` and
+`BSDKRUN_EXTERNAL_AGENT_PORT`. With standalone networking, use
+`--port 8080:80` to forward a loopback TCP port. Use `--no-net` to boot offline.
 
 ### `freebsd` / `netbsd` — one-liner BSD microVMs
 

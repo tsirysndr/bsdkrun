@@ -61,7 +61,11 @@ awk '
     END { if (inserted != 1) exit 1 }
 ' rootmnt/.profile > profile
 cat profile >rootmnt/.profile
-mkdir -p rootmnt/usr/local/sbin rootmnt/usr/libexec
+# SSH terminals allocated by the guest agent require OpenBSD's ptm device
+# and its slave nodes. Use this release's amd64 device numbers and modes.
+(cd rootmnt/dev && sh /dev/MAKEDEV ptm pty0)
+test -c rootmnt/dev/ptm && test -c rootmnt/dev/ttyp0
+mkdir -p rootmnt/root rootmnt/usr/local/sbin rootmnt/usr/libexec
 # Replace only the ramdisk sysctl hard link. Its installer-only variant
 # silently ignores queries such as hw.ncpuonline.
 rm rootmnt/sbin/sysctl
@@ -88,6 +92,7 @@ gzip -nc root.img > "$out/openbsd-amd64-root.img.gz"
 sed 's/MINIROOTSIZE=[0-9]*/MINIROOTSIZE=65536/' sys/arch/amd64/conf/RAMDISK_CD > sys/arch/amd64/conf/BSDKRUN
 cat >>sys/arch/amd64/conf/BSDKRUN <<'EOF'
 option MULTIPROCESSOR
+pseudo-device pty 16
 cpu* at mainbus?
 EOF
 # libkrun allocates consecutive 4 KiB slots and IRQs 5 through 15.

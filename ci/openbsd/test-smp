@@ -28,7 +28,7 @@ def boot(cli, kernel, cores):
                 transcript += os.read(master, 8192)
                 if not sent and b"(S)hell?" in transcript:
                     os.write(master, b"s\n")
-                    os.write(master, b"/sbin/sysctl hw.ncpuonline\n")
+                    os.write(master, b"test -c /dev/ttyp0 && /sbin/sysctl hw.ncpuonline 3<>/dev/ptm\n")
                     sent = True
                 if f"hw.ncpuonline={cores}".encode() in transcript.splitlines():
                     print(f"OpenBSD booted with {cores} online vCPU(s)", flush=True)

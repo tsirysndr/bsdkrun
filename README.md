@@ -430,7 +430,9 @@ Choose **S** at the OpenBSD installer prompt to open a root shell. The command
 downloads the rolling OpenBSD 8.0 kernel on first use. To boot a local build,
 use `bsdkrun openbsd --kernel ./openbsd-amd64-pvh.elf`.
 
-This profile runs on one vCPU with a serial console. Its FFS root lives in RAM,
+The serial console defaults to one vCPU. Use `bsdkrun openbsd --cpus 4` to
+boot with four, and run `sysctl hw.ncpuonline` inside the guest to verify.
+The Linux/KVM profile accepts 1–32 vCPUs. Its FFS root lives in RAM,
 so changes last for the current boot. The release includes the matching root
 image and the native OpenBSD agent. At boot, `vio0` obtains an IPv4 address,
 default route and DNS server through DHCP. The agent starts before you choose

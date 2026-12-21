@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+"""Boot the release kernel under Linux KVM and query the guest scheduler."""
+import os
+import pty
+import select
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def boot(cli, kernel, cores):
+    with tempfile.TemporaryDirectory() as state:
+        master, slave = pty.openpty()
+        proc = subprocess.Popen(
+            [cli, "kernel", "--kernel", kernel, "--no-net", "--cpus", str(cores)],
+            env={**os.environ, "BSDKRUN_STATE": state, "KRUN_PVH": "1"},
+            stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
+        )
+        os.close(slave)
+        transcript = b""
+        sent = False
+        deadline = time.monotonic() + 90
+        try:
+            while time.monotonic() < deadline and proc.poll() is None:
+                if not select.select([master], [], [], 1)[0]:
+                    continue
+                transcript += os.read(master, 8192)
+                if not sent and b"(S)hell?" in transcript:
+                    os.write(master, b"s\n")
+                    os.write(master, b"/sbin/sysctl hw.ncpuonline\n")
+                    sent = True
+                if f"hw.ncpuonline={cores}".encode() in transcript.splitlines():
+                    print(f"OpenBSD booted with {cores} online vCPU(s)", flush=True)
+                    return
+            raise RuntimeError(f"OpenBSD failed the {cores}-vCPU boot check")
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+            os.close(master)
+            if sys.exc_info()[0] is not None:
+                sys.stderr.buffer.write(transcript)
+
+
+if __name__ == "__main__":
+    for count in (1, 4):
+        boot(sys.argv[1], sys.argv[2], count)

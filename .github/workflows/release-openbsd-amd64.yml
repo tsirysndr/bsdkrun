@@ -23,6 +23,18 @@ jobs:
           ref: 6e6f6147f34abe2de7ee880283aa234d69e8e122
           path: unkernel-tools
           persist-credentials: false
+      - name: Fetch the OpenBSD amd64 Herder bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          name=herder-openbsd-x86_64.tar.gz
+          tag=v261209-94b187d
+          repo=tsirysndr/unkernel-assets
+          digest=$(gh release view "$tag" --repo "$repo" --json assets --jq ".assets[] | select(.name == \"$name\") | .digest")
+          test "${digest%%:*}" = sha256
+          gh release download "$tag" --repo "$repo" --pattern "$name"
+          echo "${digest#sha256:}  $name" | sha256sum -c -
       - name: Start native OpenBSD build VM
         uses: cross-platform-actions/action@v1.8.0
         with:

@@ -6,6 +6,7 @@ set -eu
 out=$(realpath "$1")
 agent=$(realpath "$2")
 tools=$(realpath "$3")
+herder=$(realpath herder-openbsd-x86_64.tar.gz)
 work=$(mktemp -d)
 dev=
 cleanup() {
@@ -56,6 +57,10 @@ RC
 mkdir -p root/usr/local/lib root/var/run
 chroot root /sbin/ldconfig /usr/lib /usr/local/lib /usr/X11R6/lib
 chroot root /usr/sbin/pkg_add -I sudo-- bash zsh git github-cli tig neovim btop atuin eza ripgrep fzf node neofetch uv crush fd
+mkdir -p root/usr/local/share/licenses/herder
+tar -xzf "$herder" -C root/usr/local ./bin/herdr-core ./bin/herdr ./bin/herder
+ln -s herdr-core root/usr/local/bin/hc
+tar -xzf "$herder" -C root/usr/local/share/licenses/herder --strip-components 2 ./licenses
 chroot root /sbin/ldconfig -R
 pkg_add -I curl node bash coreutils
 mkdir -p "$work/build-bin"
@@ -75,8 +80,9 @@ PROMPT='%n%F{99}@sandbox%f:%~ ⇒ '
 ZSH
 chroot root /bin/sh -ec '
     export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/bin
-    for tool in pkg_add cc man perl tmux ssh git gh tig nvim btop atuin eza rg fzf node neofetch uv crush pi fd; do command -v "$tool"; done
+    for tool in pkg_add cc man perl tmux ssh git gh tig nvim btop atuin eza rg fzf node neofetch uv crush pi fd hc herdr herder; do command -v "$tool"; done
     git --version && nvim --version >/dev/null && pi --version
+    hc --version && herdr --version && herder --version
 '
 rm -f root/etc/resolv.conf
 umount root

@@ -1,0 +1,65 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Copyright (C) 2026 Tsiry Sandratraina
+# Run inside the disposable native OpenBSD build VM.
+set -eu
+out=$(realpath "$1")
+agent=$(realpath "$2")
+tools=$(realpath "$3")
+work=$(mktemp -d)
+dev=
+cleanup() {
+    if mount | grep -Fq " on $work/root "; then umount "$work/root"; fi
+    if [ -n "$dev" ]; then vnconfig -u "$dev"; fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+cd "$work"
+mkdir root
+# The VM gets its own writable FFS disk. Free blocks stay sparse on the builder.
+dd if=/dev/zero of=terminal.img bs=1m count=0 seek=4096
+dev=$(vnconfig terminal.img)
+echo '/ *' | disklabel -wAT- "$dev"
+newfs -O 2 -m 1 "/dev/r${dev}a"
+mount -o wxallowed "/dev/${dev}a" root
+mirror=https://cdn.openbsd.org/pub/OpenBSD/8.0/amd64
+ftp -Vo SHA256.sig "$mirror/SHA256.sig"
+for set in base80 comp80 man80 xbase80 xfont80 xshare80; do
+    ftp -Vo "$set.tgz" "$mirror/$set.tgz"
+    signify -C -p /etc/signify/openbsd-80-base.pub -x SHA256.sig "$set.tgz"
+    tar -xzpf "$set.tgz" -C root
+    rm "$set.tgz"
+done
+tar -xzpf root/var/sysmerge/etc.tgz -C root
+(cd root/dev && sh MAKEDEV all)
+echo '/dev/sd0a / ffs rw,wxallowed 1 1' > root/etc/fstab
+echo sandbox > root/etc/myname
+echo 'inet autoconf' > root/etc/hostname.vio0
+echo https://cdn.openbsd.org/pub/OpenBSD > root/etc/installurl
+cp /etc/resolv.conf root/etc/resolv.conf
+install -d root/usr/local/sbin
+install -m 755 "$agent" root/usr/local/sbin/bsdkrun-agent
+cat > root/etc/rc.conf.local <<'RC'
+sshd_flags=NO
+smtpd_flags=NO
+sndiod_flags=NO
+ntpd_flags=NO
+library_aslr=NO
+RC
+echo '/usr/local/sbin/bsdkrun-agent </dev/null >/var/log/bsdkrun-agent.log 2>&1 &' > root/etc/rc.local
+chroot root /usr/sbin/pkg_add -I sudo-- bash zsh git github-cli tig neovim btop atuin eza ripgrep fzf node neofetch uv crush fd
+pkg_add -I curl node bash
+/usr/local/bin/bash "$tools/guest/tools/install-autosuggestions.sh" "$work/root" zsh
+sh "$tools/guest/bsd/install-pi.sh" "$work/root" openbsd
+sh "$tools/guest/tools/neovim/install.sh" "$work/root" bsd "$work/cache"
+chroot root /bin/sh -ec '
+    export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/bin
+    for tool in pkg_add cc man perl tmux ssh git gh tig nvim btop atuin eza rg fzf node neofetch uv crush pi fd; do command -v "$tool"; done
+    git --version && nvim --version >/dev/null && pi --version
+'
+rm -f root/etc/resolv.conf
+umount root
+fsck_ffs -fn "/dev/r${dev}a"
+vnconfig -u "$dev"
+dev=
+gzip -nc terminal.img > "$out/openbsd-amd64-terminal.img.gz"

@@ -107,3 +107,11 @@ cp obj/bsd "$out/openbsd.elf"
 rdsetroot "$out/openbsd.elf" root.img
 rdsetroot -x "$out/openbsd.elf" check.img
 cmp root.img check.img
+
+# Keep the installer kernel usable on its own. The terminal edition boots
+# the per-machine virtio block device and runs the release's normal init.
+sed 's/^config[[:space:]].*/config bsd root on sd0a/' sys/arch/amd64/conf/BSDKRUN > sys/arch/amd64/conf/BSDKRUN_DISK
+mkdir diskobj
+config -s "$work/sys" -b "$work/diskobj" "$work/sys/arch/amd64/conf/BSDKRUN_DISK"
+(cd diskobj && make -j2)
+cp diskobj/bsd "$out/openbsd-disk.elf"

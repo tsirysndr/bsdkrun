@@ -31,6 +31,7 @@ for set in base80 comp80 man80 xbase80 xfont80 xshare80; do
     rm "$set.tgz"
 done
 tar -xzpf root/var/sysmerge/etc.tgz -C root
+chroot root /usr/sbin/pwd_mkdb -p /etc/master.passwd
 (cd root/dev && sh MAKEDEV all)
 echo '/dev/sd0a / ffs rw,wxallowed 1 1' > root/etc/fstab
 echo sandbox > root/etc/myname
@@ -46,12 +47,26 @@ sndiod_flags=NO
 ntpd_flags=NO
 library_aslr=NO
 RC
-echo '/usr/local/sbin/bsdkrun-agent </dev/null >/var/log/bsdkrun-agent.log 2>&1 &' > root/etc/rc.local
+cat >root/etc/rc.local <<'RC'
+/usr/local/sbin/bsdkrun-agent </dev/null >/var/log/bsdkrun-agent.log 2>&1 &
+if /usr/local/bin/git --version >/dev/null && test -x /usr/sbin/pkg_add && test -w /root; then
+    echo "bsdkrun: terminal disk ready"
+fi
+RC
 chroot root /usr/sbin/pkg_add -I sudo-- bash zsh git github-cli tig neovim btop atuin eza ripgrep fzf node neofetch uv crush fd
-pkg_add -I curl node bash
+pkg_add -I curl node bash coreutils
+/usr/local/bin/bash "$tools/guest/tools/install-console-tools.sh" "$work/root" bsd /root
 /usr/local/bin/bash "$tools/guest/tools/install-autosuggestions.sh" "$work/root" zsh
 sh "$tools/guest/bsd/install-pi.sh" "$work/root" openbsd
 sh "$tools/guest/tools/neovim/install.sh" "$work/root" bsd "$work/cache"
+cat >root/root/.zshrc <<'ZSH'
+export LANG=en_US.UTF-8
+export PATH=/usr/local/bin:/usr/local/sbin:$PATH
+alias ls='eza -l'
+source /usr/local/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+eval "$(atuin init zsh)"
+PROMPT='%n%F{99}@sandbox%f:%~ ⇒ '
+ZSH
 chroot root /bin/sh -ec '
     export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/bin
     for tool in pkg_add cc man perl tmux ssh git gh tig nvim btop atuin eza rg fzf node neofetch uv crush pi fd; do command -v "$tool"; done

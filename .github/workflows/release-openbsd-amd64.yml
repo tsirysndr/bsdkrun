@@ -64,6 +64,9 @@ jobs:
           tar xzf host.tgz
           gzip -dc "$GITHUB_WORKSPACE/dist/openbsd-amd64-pvh.elf.gz" > openbsd.elf
           sudo -n runuser -u "$(id -un)" -g "$(stat -c %G /dev/kvm)" -- "$GITHUB_WORKSPACE/ci/openbsd/test-smp" "$PWD/bsdkrun" "$PWD/openbsd.elf"
+          gzip -dc "$GITHUB_WORKSPACE/dist/openbsd-amd64-terminal.img.gz" | dd of=terminal.img bs=1M conv=sparse status=none
+          gzip -dc "$GITHUB_WORKSPACE/dist/openbsd-amd64-terminal-pvh.elf.gz" > terminal.elf
+          sudo -n runuser -u "$(id -un)" -g "$(stat -c %G /dev/kvm)" -- "$GITHUB_WORKSPACE/ci/openbsd/test-terminal" "$PWD/bsdkrun" "$PWD/terminal.elf" "$PWD/terminal.img"
       - uses: actions/upload-artifact@v4
         with:
           name: openbsd-amd64

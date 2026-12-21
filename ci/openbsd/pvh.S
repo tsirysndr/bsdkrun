@@ -10,6 +10,42 @@ start:
  jne halt
  # libkrun publishes its Intel MP table at 0x9fc00 without a PC BIOS.
  # Point the BIOS data area at it for OpenBSD's mpbios discovery.
+ # Some PVH libkrun versions leave the base entry count zero. Walk
+ # the firmware records within the reserved 1 KiB and repair its checksum.
+ cmpl $0x5f504d5f,0x9fc00       # "_MP_"
+ jne halt
+ mov 0x9fc04,%edx
+ cmp $0x9fc10,%edx
+ jne halt
+ cmpl $0x504d4350,(%edx)        # "PCMP"
+ jne halt
+ cmpw $0,34(%edx)
+ jne mp_ready
+ movzwl 4(%edx),%ebp
+ cmp $1008,%ebp
+ ja halt
+ add %edx,%ebp
+ lea 44(%edx),%esi
+ xor %ecx,%ecx
+mp_entry:
+ cmp %ebp,%esi
+ je mp_counted
+ ja halt
+ movzbl (%esi),%eax
+ cmp $4,%eax
+ ja halt
+ test %eax,%eax
+ jnz mp_short
+ add $12,%esi
+mp_short:
+ add $8,%esi
+ inc %ecx
+ jmp mp_entry
+mp_counted:
+ mov %cx,34(%edx)
+ sub %cl,7(%edx)
+ sub %ch,7(%edx)
+mp_ready:
  movw $0x9fc0,0x40e
  movw $639,0x413
  mov 40(%ebx),%esi

@@ -515,7 +515,7 @@ fn fetch_xz_asset(url: &str, out_name: &str, force: bool) -> Result<PathBuf> {
 pub fn fetch_openbsd_amd64_kernel(force: bool) -> Result<PathBuf> {
     fetch_gz_asset(
         "https://github.com/tsirysndr/bsdkrun/releases/download/openbsd-amd64/openbsd-amd64-pvh.elf.gz",
-        "openbsd-8.0-amd64-net-pvh.elf",
+        "openbsd-8.0-amd64-smp-pvh.elf",
         force,
     )
 }

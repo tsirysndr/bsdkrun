@@ -116,6 +116,10 @@ pub enum Command {
         #[arg(long = "port", conflicts_with = "no_net")]
         #[serde(default)]
         ports: Vec<PortForward>,
+        /// Number of virtual CPUs.
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..=32))]
+        #[serde(default = "openbsd_default_cpus")]
+        cpus: u8,
         /// Guest RAM in MiB.
         #[arg(long, default_value_t = 512, value_parser = clap::value_parser!(u32).range(256..))]
         mem: u32,
@@ -2815,4 +2819,8 @@ mod tests {
         assert!("not-an-ip:8080:80".parse::<PortForward>().is_err());
         assert!("a:b:c:d".parse::<PortForward>().is_err());
     }
+}
+
+fn openbsd_default_cpus() -> u8 {
+    1
 }

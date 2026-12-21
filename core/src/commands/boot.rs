@@ -222,6 +222,7 @@ pub(crate) fn boot_openbsd(
     kernel: Option<PathBuf>,
     force: bool,
     mem: u32,
+    cpus: u8,
     no_net: bool,
     ports: Vec<PortForward>,
 ) -> Result<()> {
@@ -249,7 +250,7 @@ pub(crate) fn boot_openbsd(
             ports,
             ..Default::default()
         },
-        vm: VmConfig { cpus: 1, mem },
+        vm: VmConfig { cpus, mem },
     })
 }
 

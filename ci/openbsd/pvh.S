@@ -8,6 +8,10 @@ start:
  # PVH provides a physical start_info pointer in EBX.
  cmpl $0x336ec578,(%ebx)
  jne halt
+ # libkrun publishes its Intel MP table at 0x9fc00 without a PC BIOS.
+ # Point the BIOS data area at it for OpenBSD's mpbios discovery.
+ movw $0x9fc0,0x40e
+ movw $639,0x413
  mov 40(%ebx),%esi
  mov 48(%ebx),%ebp
  cmp $32,%ebp
@@ -62,7 +66,7 @@ args:
 .quad 0x3f8
 .long 1843200,0,1,0
 .long 0,map_end-(maps-12),0
-maps: .quad 0,0xa0000
+maps: .quad 0,0x9fc00
 .long 1
 .space 33*20
 map_end: .long -1,12,0

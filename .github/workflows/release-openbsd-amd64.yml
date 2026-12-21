@@ -1,0 +1,67 @@
+name: Release OpenBSD amd64
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start native OpenBSD build VM
+        uses: cross-platform-actions/action@v1.8.0
+        with:
+          operating_system: openbsd
+          version: '7.8'
+          architecture: x86-64
+          cpu_count: 2
+          memory: 5G
+          shell: sh
+      - name: Compile agent, kernel and FFS root
+        shell: cpa.sh {0}
+        run: |
+          set -eu
+          sudo pkg_add rust
+          export CARGO_TARGET_DIR="$HOME/agent-target"
+          cargo build --release --locked --manifest-path agent/Cargo.toml
+          mkdir -p dist
+          cp "$CARGO_TARGET_DIR/release/bsdkrun-agent" dist/bsdkrun-agent.openbsd-x86_64
+          sudo sh ci/openbsd/build-root dist dist/bsdkrun-agent.openbsd-x86_64
+      - name: Link PVH entry and checksum assets
+        run: |
+          ci/openbsd/build-pvh dist/openbsd.elf dist/openbsd-amd64-pvh.elf
+          rm dist/openbsd.elf
+          gzip -n dist/openbsd-amd64-pvh.elf
+          cd dist
+          for asset in *.gz bsdkrun-agent.openbsd-x86_64; do
+            sha256sum "$asset" > "$asset.sha256"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openbsd-amd64
+          path: dist/*
+      - name: Publish rolling image and agent
+        if: github.event_name == 'workflow_dispatch' && inputs.tag == ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: openbsd-amd64
+          target_commitish: ${{ github.sha }}
+          make_latest: 'false'
+          files: dist/*
+          fail_on_unmatched_files: true
+      - name: Publish versioned assets
+        if: inputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          files: dist/*
+          fail_on_unmatched_files: true

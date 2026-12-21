@@ -100,6 +100,19 @@ pub enum Command {
     /// Run NetBSD — fetch + direct-kernel boot (no firmware needed).
     Netbsd(BsdArgs),
 
+    /// Open the OpenBSD/amd64 RAM-disk console on Linux/KVM.
+    Openbsd {
+        /// Use a locally built PVH kernel with its embedded FFS root.
+        #[arg(long, conflicts_with = "force")]
+        kernel: Option<PathBuf>,
+        /// Refresh the cached release kernel.
+        #[arg(short, long)]
+        force: bool,
+        /// Guest RAM in MiB.
+        #[arg(long, default_value_t = 512, value_parser = clap::value_parser!(u32).range(256..))]
+        mem: u32,
+    },
+
     /// Boot a Unikraft unikernel (built with `kraft build --plat fc`).
     Unikraft(UnikraftArgs),
 

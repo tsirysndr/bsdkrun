@@ -511,6 +511,15 @@ fn fetch_xz_asset(url: &str, out_name: &str, force: bool) -> Result<PathBuf> {
     fetch_compressed_asset(url, out_name, "xz", "xz", force)
 }
 
+/// The OpenBSD PVH kernel carries the matching FFS RAM disk at boot.
+pub fn fetch_openbsd_amd64_kernel(force: bool) -> Result<PathBuf> {
+    fetch_gz_asset(
+        "https://github.com/tsirysndr/bsdkrun/releases/download/openbsd-amd64/openbsd-amd64-pvh.elf.gz",
+        "openbsd-7.8-amd64-pvh.elf",
+        force,
+    )
+}
+
 /// bsdkrun-hosted NetBSD **amd64** root filesystem (an FFS image; there is no
 /// upstream amd64 disk image). Booted as a virtio-blk root (`root=ld0a`) under
 /// the MICROVM kernel. The `--version` flag doesn't apply — this is a pinned,

@@ -418,6 +418,23 @@ Verifies that libkrun links and that a context can be created and configured. Do
 make run ARGS="probe"
 ```
 
+### OpenBSD amd64 console
+
+On Linux x86_64 with KVM and the PVH-enabled libkrun, run:
+
+```sh
+bsdkrun openbsd
+```
+
+Choose **S** at the OpenBSD installer prompt to open a root shell. The command
+downloads the rolling OpenBSD 7.8 kernel on first use. To boot a local build,
+use `bsdkrun openbsd --kernel ./openbsd-amd64-pvh.elf`.
+
+This profile runs on one vCPU with a serial console. Its FFS root lives in RAM,
+so changes last for the current boot. The release includes the matching root
+image and the native OpenBSD agent. The profile currently lacks guest networking
+and a persistent disk root, so use the console for commands.
+
 ### `freebsd` / `netbsd` — one-liner BSD microVMs
 
 The quickest way to a BSD guest — fetches the image (and, for NetBSD, the kernel) if needed, then

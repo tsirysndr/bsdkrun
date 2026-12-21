@@ -1,0 +1,64 @@
+#!/bin/sh
+# Run as root in the disposable OpenBSD 7.8 amd64 build VM.
+set -eu
+test "$(uname -smr)" = "OpenBSD 7.8 amd64"
+out=$(realpath "$1")
+agent=$(realpath "$2")
+work=$(mktemp -d)
+cd "$work"
+mkdir srcmnt rootmnt obj
+srcdev=
+dstdev=
+cleanup() {
+    mount | grep -Fq " on $work/rootmnt " && umount "$work/rootmnt"
+    mount | grep -Fq " on $work/srcmnt " && umount "$work/srcmnt"
+    [ -z "$dstdev" ] || vnconfig -u "$dstdev"
+    [ -z "$srcdev" ] || vnconfig -u "$srcdev"
+}
+trap cleanup EXIT
+mirror=https://cdn.openbsd.org/pub/OpenBSD/7.8
+ftp -Vo sys.tar.gz "$mirror/sys.tar.gz"
+ftp -Vo SHA256.sig "$mirror/SHA256.sig"
+signify -C -p /etc/signify/openbsd-78-base.pub -x SHA256.sig sys.tar.gz
+ftp -Vo bsd.rd "$mirror/amd64/bsd.rd"
+ftp -Vo SHA256.sig "$mirror/amd64/SHA256.sig"
+signify -C -p /etc/signify/openbsd-78-base.pub -x SHA256.sig bsd.rd
+tar xzf sys.tar.gz
+gzip -dc bsd.rd > installer
+rdsetroot -x installer installer.fs
+srcdev=$(vnconfig installer.fs)
+mount -o ro "/dev/${srcdev}a" srcmnt
+
+# Build the FFS root with its own disklabel, retaining the installer's device
+# nodes and hard-linked utilities. Reserve room for the agent and its loader.
+dd if=/dev/zero of=root.img bs=1m count=32
+dstdev=$(vnconfig root.img)
+echo '/ *' | disklabel -wAT- "$dstdev"
+newfs -O 1 -m 0 "/dev/r${dstdev}a"
+mount "/dev/${dstdev}a" rootmnt
+(cd srcmnt && pax -rw -pe . "$work/rootmnt")
+mkdir -p rootmnt/usr/local/sbin rootmnt/usr/libexec
+install -m 755 "$agent" rootmnt/usr/local/sbin/bsdkrun-agent
+install -m 555 /usr/libexec/ld.so rootmnt/usr/libexec/
+ldd "$agent" > libraries
+awk '$NF ~ /^\// {print $NF}' libraries | while read -r lib; do
+    [ "$lib" != "$agent" ] || continue
+    mkdir -p "rootmnt$(dirname "$lib")"
+    cp -L "$lib" "rootmnt$lib"
+done
+# Test the installed binary against the *image's* shared libraries.
+chroot rootmnt /usr/local/sbin/bsdkrun-agent ssh status >/dev/null || test "$?" = 1
+umount rootmnt
+fsck_ffs -fn "/dev/r${dstdev}a"
+vnconfig -u "$dstdev"
+dstdev=
+gzip -nc root.img > "$out/openbsd-amd64-root.img.gz"
+
+# Match the embedded disk capacity to the actual filesystem image.
+sed 's/MINIROOTSIZE=[0-9]*/MINIROOTSIZE=65536/' sys/arch/amd64/conf/RAMDISK_CD > sys/arch/amd64/conf/BSDKRUN
+config -s "$work/sys" -b "$work/obj" "$work/sys/arch/amd64/conf/BSDKRUN"
+(cd obj && make -j2)
+cp obj/bsd "$out/openbsd.elf"
+rdsetroot "$out/openbsd.elf" root.img
+rdsetroot -x "$out/openbsd.elf" check.img
+cmp root.img check.img

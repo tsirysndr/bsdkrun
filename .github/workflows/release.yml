@@ -21,6 +21,12 @@ permissions:
   contents: write # create the release and upload assets
 
 jobs:
+  openbsd:
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+    uses: ./.github/workflows/release-openbsd-amd64.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+
   macos:
     # Skip on a Linux-only manual run (macOS binary is already on the release);
     # opt back in with the include_macos input.

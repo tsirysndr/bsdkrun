@@ -118,6 +118,7 @@ pub fn dispatch(cmd: Command) -> Result<()> {
         Command::Grow(args) => fetch::grow(&args.disk, &args.size),
         Command::Linux(args) => commands::boot::boot_linux(args),
         Command::Freebsd(args) => commands::boot::boot_freebsd(args),
+        Command::Openbsd { kernel, force, mem } => commands::boot::boot_openbsd(kernel, force, mem),
         Command::Netbsd(args) => commands::boot::boot_netbsd(args),
         Command::Unikraft(args) => commands::boot::boot_unikraft(args),
         Command::Nanos(args) => commands::boot::boot_nanos(args),

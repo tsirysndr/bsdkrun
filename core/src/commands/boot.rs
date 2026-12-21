@@ -218,6 +218,31 @@ pub(crate) fn setup_networking_with_agent(
     Ok(Some(gvproxy))
 }
 
+pub(crate) fn boot_openbsd(kernel: Option<PathBuf>, force: bool, mem: u32) -> Result<()> {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        anyhow::bail!("OpenBSD requires a Linux x86_64 host with KVM and PVH-enabled libkrun");
+    }
+    let kernel = match kernel {
+        Some(path) => path.canonicalize().context("locating OpenBSD PVH kernel")?,
+        None => fetch::fetch_openbsd_amd64_kernel(force)?,
+    };
+    std::env::set_var("KRUN_PVH", "1");
+    boot_kernel(KernelArgs {
+        kernel,
+        format: KernelFormat::Elf,
+        initramfs: None,
+        cmdline: String::new(),
+        disk: None,
+        attach_disk: Vec::new(),
+        run: RunConfig::default(),
+        net: NetConfig {
+            no_net: true,
+            ..Default::default()
+        },
+        vm: VmConfig { cpus: 1, mem },
+    })
+}
+
 pub(crate) fn boot_kernel(args: KernelArgs) -> Result<()> {
     let machine_id = id::next_machine_id();
     let vdir = machine_dir_or_tmp(&machine_id);

@@ -429,8 +429,31 @@ async fn pipe_to_channel<R: AsyncRead + Unpin>(mut src: R, wr: Writer, chan: u8)
     }
 }
 
+#[cfg(target_os = "openbsd")]
+#[link(name = "util")]
+extern "C" {}
+
+#[cfg(target_os = "openbsd")]
+fn open_pty() -> std::io::Result<(RawFd, RawFd)> {
+    let (mut master, mut slave) = (-1, -1);
+    let rc = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if rc == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok((master, slave))
+}
+
 /// Open a PTY master/slave pair without libutil (posix_openpt + grantpt +
 /// unlockpt + ptsname), so it links the same on Linux, FreeBSD and NetBSD.
+#[cfg(not(target_os = "openbsd"))]
 fn open_pty() -> std::io::Result<(RawFd, RawFd)> {
     let master = unsafe { libc::posix_openpt(libc::O_RDWR | libc::O_NOCTTY) };
     if master < 0 {

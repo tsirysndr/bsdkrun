@@ -54,7 +54,7 @@ jobs:
           echo '528cdcda1fa0a0fbab96b0170d628ebdd6c54d65e80ee6c0e5e1e6cd360b4783  host.tgz' | sha256sum -c -
           tar xzf host.tgz
           gzip -dc "$GITHUB_WORKSPACE/dist/openbsd-amd64-pvh.elf.gz" > openbsd.elf
-          sudo -u "$(id -un)" -g "$(stat -c %G /dev/kvm)" -- "$GITHUB_WORKSPACE/ci/openbsd/test-smp" "$PWD/bsdkrun" "$PWD/openbsd.elf"
+          sudo -n runuser -u "$(id -un)" -g "$(stat -c %G /dev/kvm)" -- "$GITHUB_WORKSPACE/ci/openbsd/test-smp" "$PWD/bsdkrun" "$PWD/openbsd.elf"
       - uses: actions/upload-artifact@v4
         with:
           name: openbsd-amd64

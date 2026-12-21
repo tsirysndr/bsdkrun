@@ -50,7 +50,9 @@ library_aslr=NO
 RC
 cat >root/etc/rc.local <<'RC'
 /usr/local/sbin/bsdkrun-agent </dev/null >/var/log/bsdkrun-agent.log 2>&1 &
-if /usr/local/bin/git --version >/dev/null && test -x /usr/sbin/pkg_add && test -w /root; then
+if /usr/local/bin/git --version >/dev/null && test -x /usr/sbin/pkg_add && test -w /root &&
+    /usr/bin/top -b -d 1 > /var/run/bsdkrun-top.out 2> /var/run/bsdkrun-top.err &&
+    test ! -s /var/run/bsdkrun-top.err && grep -qw PID /var/run/bsdkrun-top.out; then
     echo "bsdkrun: terminal disk ready"
 fi
 RC
@@ -74,6 +76,7 @@ sh "$tools/guest/bsd/install-pi.sh" "$work/root" openbsd
 sh "$tools/guest/tools/neovim/install.sh" "$work/root" bsd "$work/cache"
 cat >root/root/.zshrc <<'ZSH'
 export LANG=en_US.UTF-8
+export TERM="${TERM:-xterm-256color}"
 export PATH=/usr/local/bin:/usr/local/sbin:$PATH
 alias ls='eza -l'
 source /usr/local/share/zsh-autosuggestions/zsh-autosuggestions.zsh

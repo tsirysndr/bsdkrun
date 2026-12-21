@@ -108,6 +108,14 @@ pub enum Command {
         /// Refresh the cached release kernel.
         #[arg(short, long)]
         force: bool,
+        /// Boot without a network device.
+        #[arg(long)]
+        #[serde(default)]
+        no_net: bool,
+        /// Forward a host TCP port to the guest (repeatable, loopback by default).
+        #[arg(long = "port", conflicts_with = "no_net")]
+        #[serde(default)]
+        ports: Vec<PortForward>,
         /// Guest RAM in MiB.
         #[arg(long, default_value_t = 512, value_parser = clap::value_parser!(u32).range(256..))]
         mem: u32,

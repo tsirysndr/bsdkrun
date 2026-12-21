@@ -46,6 +46,20 @@ echo '/ *' | disklabel -wAT- "$dstdev"
 newfs -O 1 -m 0 "/dev/r${dstdev}a"
 mount "/dev/${dstdev}a" rootmnt
 (cd srcmnt && pax -rw -pe . "$work/rootmnt")
+# The ramdisk profile starts dhcpleased and resolvd before the console menu.
+# Bring up the private NIC there, including when nobody has opened the console.
+awk '
+    { print }
+    /\/sbin\/dhcpleased 2>\/dev\/null/ {
+        print "  if ifconfig vio0 >/dev/null 2>&1; then"
+        print "    ifconfig vio0 inet autoconf up"
+        print "    /usr/local/sbin/bsdkrun-agent </dev/null >/tmp/bsdkrun-agent.log 2>&1 &"
+        print "  fi"
+        inserted++
+    }
+    END { if (inserted != 1) exit 1 }
+' rootmnt/.profile > profile
+cat profile >rootmnt/.profile
 mkdir -p rootmnt/usr/local/sbin rootmnt/usr/libexec
 install -m 755 "$agent" rootmnt/usr/local/sbin/bsdkrun-agent
 install -m 555 /usr/libexec/ld.so rootmnt/usr/libexec/

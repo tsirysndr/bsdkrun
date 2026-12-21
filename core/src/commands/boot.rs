@@ -218,9 +218,18 @@ pub(crate) fn setup_networking_with_agent(
     Ok(Some(gvproxy))
 }
 
-pub(crate) fn boot_openbsd(kernel: Option<PathBuf>, force: bool, mem: u32) -> Result<()> {
+pub(crate) fn boot_openbsd(
+    kernel: Option<PathBuf>,
+    force: bool,
+    mem: u32,
+    no_net: bool,
+    ports: Vec<PortForward>,
+) -> Result<()> {
     if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         anyhow::bail!("OpenBSD requires a Linux x86_64 host with KVM and PVH-enabled libkrun");
+    }
+    if !no_net && std::env::var_os("BSDKRUN_EXTERNAL_NET").is_none() {
+        net::locate().context("OpenBSD networking requires gvproxy or a worker-provided network; use --no-net for an offline console")?;
     }
     let kernel = match kernel {
         Some(path) => path.canonicalize().context("locating OpenBSD PVH kernel")?,
@@ -236,7 +245,8 @@ pub(crate) fn boot_openbsd(kernel: Option<PathBuf>, force: bool, mem: u32) -> Re
         attach_disk: Vec::new(),
         run: RunConfig::default(),
         net: NetConfig {
-            no_net: true,
+            no_net,
+            ports,
             ..Default::default()
         },
         vm: VmConfig { cpus: 1, mem },

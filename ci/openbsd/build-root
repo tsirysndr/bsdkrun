@@ -110,7 +110,14 @@ cmp root.img check.img
 
 # Keep the installer kernel usable on its own. The terminal edition boots
 # the per-machine virtio block device and runs the release's normal init.
-sed 's/^config[[:space:]].*/config bsd root on sd0a/' sys/arch/amd64/conf/BSDKRUN > sys/arch/amd64/conf/BSDKRUN_DISK
+# top, ps and btop use process, CPU and UVM sysctls excluded by SMALL_KERNEL.
+# Start with the release multi-user configuration and retain the KVM bus.
+sed 's/^config[[:space:]].*/config bsd root on sd0a/' sys/arch/amd64/conf/GENERIC > sys/arch/amd64/conf/BSDKRUN_DISK
+cat >>sys/arch/amd64/conf/BSDKRUN_DISK <<'EOF'
+option MULTIPROCESSOR
+cpu* at mainbus?
+EOF
+grep '^virtio[0-9].* at isa?' sys/arch/amd64/conf/BSDKRUN >> sys/arch/amd64/conf/BSDKRUN_DISK
 mkdir diskobj
 config -s "$work/sys" -b "$work/diskobj" "$work/sys/arch/amd64/conf/BSDKRUN_DISK"
 (cd diskobj && make -j2)

@@ -18,6 +18,23 @@ shipped alongside it.
 
 ## [Unreleased]
 
+## [0.12.5] — 2026-12-29
+
+### Added
+
+- **OpenBSD terminal image.** A disk-backed OpenBSD/amd64 system with the
+  base and comp sets, native packages (bash, git, GNU tar and friends) and
+  the guest agent, built and verified from FFS by the `openbsd-amd64`
+  release workflow beside the RAM-disk console, with a kernel that boots
+  the disk profile with multi-user kernel statistics.
+- **Pseudo-terminals for remote agent shells** in the OpenBSD guests.
+
+### Fixed
+
+- OpenBSD guest monitoring.
+- Linux release binaries are rebuilt against the current `feat/pvh-boot`
+  libkrun instead of a cached tree.
+
 ## [0.12.4] — 2026-12-21
 
 - Boot OpenBSD 8.0 amd64 on Linux/KVM with `bsdkrun openbsd --cpus 4`.

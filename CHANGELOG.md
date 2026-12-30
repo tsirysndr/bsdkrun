@@ -18,6 +18,17 @@ shipped alongside it.
 
 ## [Unreleased]
 
+## [0.12.6] — 2026-12-30
+
+### Fixed
+
+- **OpenBSD network start.** The guest resets its virtio-net device while
+  bringing the interface up; libkrun now stops the device worker on reset
+  and keeps the backend for reactivation instead of leaving the device
+  dead, so the terminal image reaches multi-user with networking and its
+  agent answers. Socket-buffer-full writes on unixgram backends are
+  retried on Linux (EAGAIN) as they were on macOS (ENOBUFS).
+
 ## [0.12.5] — 2026-12-29
 
 ### Added

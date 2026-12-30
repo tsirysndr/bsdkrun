@@ -18,6 +18,14 @@ shipped alongside it.
 
 ## [Unreleased]
 
+## [0.12.7] — 2026-12-30
+
+### Fixed
+
+- **OpenBSD network start, this time with the change on board.** 0.12.6 was
+  built before the virtio-net reset fix reached the `feat/pvh-boot` libkrun
+  branch it builds from; 0.12.7 is built against that commit (2199bab2).
+
 ## [0.12.6] — 2026-12-30
 
 ### Fixed

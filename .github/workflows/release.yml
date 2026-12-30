@@ -258,7 +258,7 @@ jobs:
           path: |
             libkrunfw
             libkrun
-          key: libkrun-build-${{ matrix.arch }}-pvh-v15
+          key: libkrun-build-${{ matrix.arch }}-pvh-v16
 
       # Build only on a cache miss. libkrunfw must be installed before libkrun
       # builds. Use `cd`, NOT `make -C` (a stray `w` in MAKEFLAGS breaks the
@@ -279,7 +279,7 @@ jobs:
           path: |
             libkrunfw
             libkrun
-          key: libkrun-build-${{ matrix.arch }}-pvh-v15
+          key: libkrun-build-${{ matrix.arch }}-pvh-v16
 
       # Install on every run (a cache hit restores the trees but not the
       # system-installed libraries) and point pkg-config/loader at /usr/local/lib64.
